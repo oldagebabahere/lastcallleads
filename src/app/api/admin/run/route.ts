@@ -137,6 +137,7 @@ export async function POST(req: Request) {
       dryRun: body.dryRun === true,
       state: body.state,
       limit: body.limit,
+      force: true,
     });
     return Response.json({ ok: report.ok, report });
   }

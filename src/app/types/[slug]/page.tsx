@@ -10,7 +10,7 @@ import { Footer, LeadRow, Nav, StatePill } from "@/components/ui";
 import { embargoCutoff, maskName } from "@/lib/queries";
 import { TYPE_LIBRARY } from "@/lib/license-types";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 14400;
 
 export function generateStaticParams() {
   return TYPE_LIBRARY.map((t) => ({ slug: t.slug }));

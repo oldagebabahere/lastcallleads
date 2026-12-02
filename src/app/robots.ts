@@ -1,30 +1,26 @@
 import type { MetadataRoute } from "next";
 import { siteUrl } from "@/lib/site";
 
-const AI_AND_SEARCH_BOTS = [
-  "Googlebot",
-  "Googlebot-Image",
-  "Googlebot-News",
-  "Google-Extended",
-  "Bingbot",
-  "bingbot",
-  "MSNBot",
-  "OAI-SearchBot",
-  "ChatGPT-User",
+// Allow search engines & live answer engines that send real human buyers;
+// block aggressive AI training / SEO scraper crawlers that burn serverless CPU.
+const BLOCKED_SCRAPER_BOTS = [
+  "CCBot",
   "GPTBot",
-  "Claude-SearchBot",
-  "Claude-User",
   "ClaudeBot",
   "anthropic-ai",
-  "PerplexityBot",
-  "Perplexity-User",
-  "Applebot",
-  "Applebot-Extended",
-  "DuckAssistBot",
+  "Google-Extended",
+  "Bytespider",
+  "Amazonbot",
   "Meta-ExternalAgent",
-  "FacebookExternalHit",
-  "CCBot",
+  "Applebot-Extended",
   "cohere-ai",
+  "AhrefsBot",
+  "SemrushBot",
+  "MJ12bot",
+  "DotBot",
+  "BLEXBot",
+  "DataForSeoBot",
+  "PetalBot",
 ];
 
 export default function robots(): MetadataRoute.Robots {
@@ -32,14 +28,13 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
       {
-        userAgent: AI_AND_SEARCH_BOTS,
-        allow: "/",
-        disallow: ["/api/", "/coverage-page"],
+        userAgent: BLOCKED_SCRAPER_BOTS,
+        disallow: ["/"],
       },
       {
         userAgent: "*",
         allow: "/",
-        disallow: ["/api/", "/coverage-page"],
+        disallow: ["/api/", "/dashboard", "/unlock", "/welcome", "/prefs", "/coverage-page"],
       },
     ],
     sitemap: `${base}/sitemap.xml`,

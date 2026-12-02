@@ -10,7 +10,7 @@ import { BRAND } from "@/lib/brand";
 import { PUBLIC_CONFIG } from "@/lib/public-config";
 import { Footer, Nav } from "@/components/ui";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 export const metadata = {
   title: "9 Live US Liquor License Markets — Daily Portal Coverage",

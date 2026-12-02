@@ -14,7 +14,7 @@ import { LIVE_MARKETS, MARKET_BY_SLUG } from "@/lib/states";
 import { BRAND } from "@/lib/brand";
 import { siteUrl } from "@/lib/site";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 function resolveMarket(slug: string) {
   const m = slug.match(/^([a-z-]+)-weekly-liquor-filings$/);

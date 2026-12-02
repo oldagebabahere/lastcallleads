@@ -24,7 +24,7 @@ import { PUBLIC_CONFIG } from "@/lib/public-config";
 import { BRAND } from "@/lib/brand";
 import { siteUrl } from "@/lib/site";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 1800;
 
 export const metadata: Metadata = {
   alternates: { canonical: "/" },

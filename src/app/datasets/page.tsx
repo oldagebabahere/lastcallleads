@@ -8,7 +8,7 @@ import { events, licenses } from "@/db/schema";
 import { Footer, Nav } from "@/components/ui";
 import Reveal from "@/components/reveal";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: "Instant US Bar & Liquor Revenue CSV Data Packs ($399–$999)",

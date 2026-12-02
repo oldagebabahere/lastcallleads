@@ -7,7 +7,7 @@ import { LIVE_MARKETS } from "@/lib/states";
 import Reveal from "@/components/reveal";
 import { Footer, Nav } from "@/components/ui";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: "Weekly liquor market pipeline reports — 9 live US markets",

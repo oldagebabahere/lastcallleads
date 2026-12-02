@@ -10,7 +10,7 @@ import { TYPE_SLUGS } from "@/lib/license-types";
 import { LIVE_MARKETS, LIVE_STATE_CODES } from "@/lib/states";
 import { VERTICAL_SLUGS } from "@/lib/verticals";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 21600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = siteUrl();
@@ -91,8 +91,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       .from(licenses)
       .where(sql`${licenses.city} IS NOT NULL AND ${licenses.city} <> ''`)
       .groupBy(licenses.city, licenses.state)
+      .having(sql`count(*) >= 15`)
       .orderBy(desc(sql`count(*)`))
-      .limit(2000);
+      .limit(250);
 
     if (cities.length === 0) {
       cities = await db
@@ -105,7 +106,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         .where(notIlike(events.city, ""))
         .groupBy(events.city, events.state)
         .orderBy(desc(sql`count(*)`))
-        .limit(2000);
+        .limit(150);
     }
 
     const liveSet = new Set<string>(LIVE_STATE_CODES);

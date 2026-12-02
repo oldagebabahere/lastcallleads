@@ -12,7 +12,7 @@ import { BRAND } from "@/lib/brand";
 import { daysAgoDate } from "@/lib/queries";
 import { getGenuineNewFilingsByState } from "@/lib/real-stats";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 const DESKS: Record<string, { code: string; name: string }> = {
   texas: { code: "TX", name: "Texas" },

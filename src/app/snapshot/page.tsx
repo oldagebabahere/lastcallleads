@@ -12,7 +12,7 @@ import { daysAgoDate, embargoCutoff, maskName } from "@/lib/queries";
 import { isJunkEntity } from "@/lib/lead-score";
 import { COVERED_STATES } from "@/lib/ingest-aggregator";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: "Free snapshot: new bars & restaurants filing across the US",

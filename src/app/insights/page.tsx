@@ -9,7 +9,7 @@ import { getGenuineNewFilingsByState } from "@/lib/real-stats";
 import Reveal from "@/components/reveal";
 import { Footer, Nav } from "@/components/ui";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: "Liquor-market data desk — live stats from official registries",

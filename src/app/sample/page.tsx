@@ -14,7 +14,7 @@ import { dedupeKey, isJunkEntity, scoreFiling } from "@/lib/lead-score";
 import { embargoCutoff } from "@/lib/queries";
 import { LIVE_MARKETS, LIVE_STATE_CODES, stateFullName } from "@/lib/states";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: "Sample morning beverage dossier — what lands in your inbox",

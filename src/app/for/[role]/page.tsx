@@ -11,7 +11,7 @@ import { Footer, Nav } from "@/components/ui";
 import SubscribeForm from "@/components/subscribe-form";
 import Reveal from "@/components/reveal";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 14400;
 
 export function generateStaticParams() {
   return BUYER_VERTICALS.map((v) => ({ role: v.slug }));

@@ -25,6 +25,8 @@ import { stateFullName } from "./states";
 import { prefsUrl, scopedToken, unsubscribeUrls } from "./unsubscribe";
 
 const WATCHER_BOOT_MARKER = "imap-watcher@lastcallleads.internal";
+const IMAP_GLOBAL_THROTTLE_MARKER = "imap-poll-throttle@lastcallleads.internal";
+const IMAP_MIN_POLL_MS = 25 * 60_000; // Protect Vercel Fluid Active CPU across all callers!
 
 const MONTHS = [
   "Jan",
@@ -640,8 +642,49 @@ function extractBouncedEmails(
   return [...found];
 }
 
-export async function syncInboundRepliesToTelegram(): Promise<InboxSyncReport> {
+export async function syncInboundRepliesToTelegram(opts?: {
+  force?: boolean;
+}): Promise<InboxSyncReport> {
   await ensureSchema();
+
+  if (!opts?.force) {
+    const lastPoll = await db
+      .select({ id: emailLog.id, at: emailLog.createdAt })
+      .from(emailLog)
+      .where(eq(emailLog.toEmail, IMAP_GLOBAL_THROTTLE_MARKER))
+      .orderBy(desc(emailLog.id))
+      .limit(1)
+      .catch(() => []);
+    const lastMs = lastPoll[0]?.at ? new Date(lastPoll[0].at).getTime() : 0;
+    if (Date.now() - lastMs < IMAP_MIN_POLL_MS) {
+      return {
+        ok: true,
+        mailboxesChecked: 0,
+        forwarded: 0,
+        autoClosed: 0,
+        optedOut: 0,
+        bouncesStopped: 0,
+      };
+    }
+    if (lastPoll[0]?.id) {
+      await db
+        .update(emailLog)
+        .set({ createdAt: new Date() })
+        .where(eq(emailLog.id, lastPoll[0].id))
+        .catch(() => undefined);
+    } else {
+      await db
+        .insert(emailLog)
+        .values({
+          toEmail: IMAP_GLOBAL_THROTTLE_MARKER,
+          subject: "[AUTO-RECEIPT] IMAP poll checkpoint",
+          status: "received",
+          detail: "throttle",
+          eventCount: 0,
+        })
+        .catch(() => undefined);
+    }
+  }
 
   const pool: SmtpAccount[] = [...getOutreachSmtpAccounts()];
   const primary = getPrimarySmtpAccount();

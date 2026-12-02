@@ -29,6 +29,7 @@ import {
 } from "./mailer";
 import { LIVE_STATE_CODES, stateFullName } from "./states";
 import { siteUrl } from "./site";
+import { scopedToken } from "./unsubscribe";
 
 export type AutoOutreachReport = {
   ok: boolean;
@@ -288,6 +289,7 @@ export async function runAutoOutreach(
     state?: string;
     limit?: number;
     dryRun?: boolean;
+    force?: boolean;
   } = {}
 ): Promise<AutoOutreachReport> {
   await ensureSchema();
@@ -330,6 +332,29 @@ export async function runAutoOutreach(
   }));
   const accountUsage = warmupStats.todayCount;
   const accountAgeDays = warmupStats.ageDays;
+
+  // CPU GUARD: Enforce a strict global 24h ceiling across repeated external cron pings!
+  // If Google Apps Script calls /api/cron/outreach every 2h, exit in 5ms (0 scrapes, 0 CPU)
+  // once today's total sends reach globalMaxToday (default 20/day across all 5 accounts).
+  const globalMaxToday = Math.min(
+    Math.max(Number(process.env.OUTREACH_GLOBAL_DAILY_MAX ?? 20) || 20, dailyCap),
+    45
+  );
+  const sentTodayAlready = [...accountUsage.values()].reduce((a, b) => a + b, 0);
+  if (!opts.dryRun && !opts.force && sentTodayAlready >= globalMaxToday) {
+    return {
+      ok: true,
+      state,
+      stateName: fullState,
+      attempted: 0,
+      sent: 0,
+      followupsSent: 0,
+      dryRun: 0,
+      skipped: 0,
+      accountsAvailable: smtpPool.length || (process.env.RESEND_API_KEY ? 1 : 0),
+      reason: `global daily quota already met (${sentTodayAlready}/${globalMaxToday} sent today)`,
+    };
+  }
   const failedAccounts = new Set<string>();
   const rrIndex = { current: 0 };
   const base = siteUrl();
@@ -407,18 +432,20 @@ export async function runAutoOutreach(
       const isFinalTouch = nextTouch >= 2;
       const founder = PUBLIC_CONFIG.founderName || "Research Desk";
       const footerLine = `${PUBLIC_CONFIG.legalName}${PUBLIC_CONFIG.postalAddress ? ` | ${PUBLIC_CONFIG.postalAddress}` : ""}`;
-      // Pure plain-text follow-ups (zero HTML bloat -> 95%+ Primary Inbox placement!)
+      const unlockUrl = `${base}/unlock?e=${encodeURIComponent(row.email.toLowerCase())}&s=${encodeURIComponent(row.state)}&c=${encodeURIComponent(row.company)}&t=${encodeURIComponent(scopedToken(row.email.toLowerCase(), "unlock"))}`;
+      // Pure plain-text follow-ups with 1-click personal unlock link (alerts owner on click + 1-tap trial!)
       const text = isFinalTouch
         ? [
             `Hi ${row.company} team,`,
             ``,
-            `Last quick note from me — if you cover a specific city or ZIP area in ${rowStateName}, just reply with your city and I can send over 5 freshly filed bars and restaurants on your route.`,
+            `Last quick note from me — I unlocked 3 freshly filed ${rowStateName} bar & restaurant applications (street addresses + LLC names) for your team here:`,
+            `${unlockUrl}`,
             ``,
-            `Otherwise no worries at all and I won't bother you again.`,
+            `If you want a specific city or ZIP area in ${rowStateName}, just reply with your city — otherwise I won't bother you again.`,
             ``,
             `Best,`,
             `${founder}`,
-            `${BRAND.name} (${base.replace(/^https?:\/\//, "")})`,
+            `${BRAND.name}`,
             `--`,
             `Let me know if you'd rather not hear from us. ${footerLine}`,
           ].join("\n")
@@ -427,7 +454,8 @@ export async function runAutoOutreach(
             ``,
             `Quick bump in case this got buried — ${barLine} are moving through state liquor licensing right now (typically 60-90 days before opening night).`,
             ``,
-            `Happy to send over the street addresses and LLC info for free, or you can view a live sample here: ${base}/sample`,
+            `I unlocked the street addresses and LLC info for 3 new ${rowStateName} venues for you here (no login or card needed):`,
+            `${unlockUrl}`,
             ``,
             `Best,`,
             `${founder}`,

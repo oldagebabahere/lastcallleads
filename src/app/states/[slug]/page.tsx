@@ -11,7 +11,7 @@ import SubscribeForm from "@/components/subscribe-form";
 import { embargoCutoff, maskName } from "@/lib/queries";
 import { isJunkEntity } from "@/lib/lead-score";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 3600;
 
 const STATE_META: Record<string, { code: string; name: string; teaser: string }> = {
   texas: {

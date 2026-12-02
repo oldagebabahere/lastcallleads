@@ -9,7 +9,7 @@ import { Footer, Nav } from "@/components/ui";
 import { citySlug } from "@/lib/queries";
 import { LIVE_MARKETS, LIVE_STATE_CODES, LIVE_STATE_NAMES_LIST, stateFullName } from "@/lib/states";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 14400;
 
 export const metadata: Metadata = {
   title: "Liquor license filings by city — 9 verified US beverage markets",

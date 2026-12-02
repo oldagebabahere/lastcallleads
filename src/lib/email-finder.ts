@@ -6,7 +6,10 @@ import net from "node:net";
 
 const PAGES = ["", "/contact", "/contact-us", "/about"];
 const BAD_LOCAL =
-  /^(no-?reply|donotreply|do-not-reply|example|test|sentry|wixpress|webmaster|postmaster|abuse|privacy|unsubscribe|mailer-daemon|phishing|spam|security|fraud|report|reports|legal|compliance|hr|careers|jobs|recruiting|press|media|billing|accounting|noc|dmca|copyright|ethics|whistleblower|investor|investors|ir|claims|complaints|optout|opt-out|support-?abuse|admin-?abuse|customerservice|customer-?service|agencyservices|clientservice|clientsupport|helpdesk|supportdesk|escrow|closing|closings|title|underwriting|policy|policies|auto|claimsdept|accessibility|ada|loyalty|rewards|beergarden|taproom|tastingroom|tasting|reservations?|booking|bookings|events?|privateevents?|banquets?|catering|weddings?|tours?|merch|merchandise|giftshop|club|wineclub|mugclub|donations?|charity|volunteer|feedback)$/i;
+  /^(no-?reply|donotreply|do-not-reply|example|test|sentry|wixpress|webmaster|postmaster|hostmaster|sysadmin|webadmin|admin|root|abuse|privacy|unsubscribe|mailer-daemon|phishing|spam|security|fraud|report|reports|legal|compliance|hr|careers|jobs|recruiting|press|media|billing|accounting|noc|dmca|copyright|ethics|whistleblower|investor|investors|ir|claims|complaints|optout|opt-out|support-?abuse|admin-?abuse|customerservice|customer-?service|agencyservices|clientservice|clientsupport|helpdesk|supportdesk|escrow|closing|closings|title|underwriting|policy|policies|auto|claimsdept|accessibility|ada|loyalty|rewards|beergarden|taproom|tastingroom|tasting|reservations?|booking|bookings|events?|privateevents?|banquets?|catering|weddings?|tours?|merch|merchandise|giftshop|club|wineclub|mugclub|donations?|charity|volunteer|feedback)$/i;
+
+const PARKED_OR_DEAD_SITE_RE =
+  /\b(domain is for sale|buy this domain|this domain may be for sale|hugedomains|afternic|sedoparking|dan\.com|godaddy\.com\/forsale|parked free|website expired|account suspended|permanently closed|we have closed our doors)\b/i;
 const TOP_BUYER_LOCAL =
   /^(sales|wholesale|distribution|distributor|commercial|hospitality|quotes?|newbusiness|partnerships|orders|trade|accounts|onpremise|offpremise)$/i;
 const GOOD_LOCAL =
@@ -160,6 +163,9 @@ export async function findRealEmail(
       .replace(/&#64;|&commat;|%40/gi, "@")
       .replace(/\s*\[at\]\s*/gi, "@");
     if (!html) continue;
+    if (PARKED_OR_DEAD_SITE_RE.test(html.slice(0, 25_000))) {
+      return null;
+    }
     if (!sawBeverageContext && BEVERAGE_CONTEXT_RE.test(html)) {
       sawBeverageContext = true;
     }

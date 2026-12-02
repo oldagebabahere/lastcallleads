@@ -8,7 +8,7 @@ import { licenses } from "@/db/schema";
 import { Footer, Nav } from "@/components/ui";
 import { TYPE_LIBRARY } from "@/lib/license-types";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 14400;
 
 export const metadata: Metadata = {
   title: "Texas liquor license types explained — MB, FB, LH, P and more",
@@ -18,9 +18,9 @@ export const metadata: Metadata = {
 };
 
 export default async function TypesIndex() {
-  await ensureSchema();
-  let pendingByCode = new Map<string, number>();
+  const pendingByCode = new Map<string, number>();
   try {
+    await ensureSchema();
     const rows = await db
       .select({ code: licenses.licenseType, n: sql<number>`count(*)::int` })
       .from(licenses)

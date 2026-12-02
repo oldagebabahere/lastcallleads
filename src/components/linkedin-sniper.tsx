@@ -89,10 +89,12 @@ export default function LinkedInSniper({ liveBars }: { liveBars: SniperBar[] }) 
   return (
     <div className="space-y-4">
       <p className="text-xs leading-relaxed text-cream/80">
-        <strong className="text-amber">Safe Zero-Ban Playbook (10 mins/day):</strong> Never run
-        cheap browser bots on your personal LinkedIn. Instead, click a buyer group below, connect
-        with <strong>10–15 active territory reps/day</strong>, and paste the pre-filled note naming
-        today&apos;s real newly-filed bars! (20–30% reply rate).
+        <strong className="text-amber">Safe Zero-Ban Playbook (10 mins/day):</strong> Click a buyer
+        group below, then ONLY click <strong>Connect → Add a note</strong> on people whose{" "}
+        <strong>Current Company</strong> is a real restaurant/beverage supplier (e.g.{" "}
+        <span className="text-cream">Toast, SpotOn, Southern Glazer&apos;s, RNDC, Reyes, Sysco</span>{" "}
+        — skip unrelated HR/software reps like Workday!). Send <strong>10–15/day</strong> for a
+        20–30% reply rate.
       </p>
 
       <div className="flex flex-wrap gap-2">

@@ -15,7 +15,7 @@ import { citySlug, daysAgoDate, embargoCutoff, maskName, timeAgo } from "@/lib/q
 import { BRAND } from "@/lib/brand";
 import { ALL_US_STATE_NAMES, LIVE_STATE_SET } from "@/lib/states";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 14400;
 
 const STATE_NAMES: Record<string, string> = ALL_US_STATE_NAMES;
 const STATE_PAGE_CODES = LIVE_STATE_SET;

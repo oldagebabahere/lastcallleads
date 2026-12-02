@@ -9,7 +9,7 @@ import { siteUrl } from "@/lib/site";
 import { embargoCutoff, maskName } from "@/lib/queries";
 import { isJunkEntity } from "@/lib/lead-score";
 
-export const dynamic = "force-dynamic";
+export const revalidate = 21600;
 
 function escapeXml(s: string | null | undefined): string {
   return (s ?? "")
