@@ -30,6 +30,36 @@ export async function GET(req: Request) {
   }
   await ensureSchema();
 
+  if (url.searchParams.get("purgeRenewals") === "1") {
+    const go = url.searchParams.get("go") === "1";
+    const condSql = sql`
+      event_type = 'NEW_LICENSE'
+      AND (
+        license_key LIKE 'OR-L-%'
+        OR EXISTS (
+          SELECT 1 FROM licenses l
+          WHERE l.state = events.state
+            AND l.license_key = events.license_key
+            AND (
+              (l.state IN ('NY', 'TX') AND (l.filed_at IS NULL OR l.filed_at < now() - interval '90 days'))
+              OR (l.state = 'CT' AND l.kind = 'active' AND events.detected_at > now() - interval '14 days')
+            )
+        )
+      )
+    `;
+    const countRes = await db.execute(sql`SELECT count(*)::int AS n FROM events WHERE ${condSql}`);
+    const matching = Number((countRes.rows[0] as { n?: number } | undefined)?.n ?? 0);
+    if (!go) {
+      return Response.json({ ok: true, mode: "count-renewals", wouldDelete: matching });
+    }
+    const delRes = await db.execute(sql`DELETE FROM events WHERE ${condSql}`);
+    return Response.json({
+      ok: true,
+      mode: "purged-renewals",
+      deleted: delRes.rowCount ?? matching,
+    });
+  }
+
   if (url.searchParams.get("go") !== "1") {
     return Response.json({ ok: true, mode: "count-only", wouldDelete: await countTtb() });
   }

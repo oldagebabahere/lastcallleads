@@ -106,7 +106,7 @@ export async function GET(req: Request) {
   let autoOutreach: Awaited<ReturnType<typeof runAutoOutreach>> | null = null;
   if (isAutoOutreachActive() && Date.now() - started < 48_000) {
     autoOutreach = await runAutoOutreach({
-      limit: 8,
+      limit: 16,
     }).catch((e) => ({
       ok: false,
       state: "ERR",
@@ -122,16 +122,20 @@ export async function GET(req: Request) {
   }
 
   const okFeeds = ingest.results.filter((r) => r.ok).length;
-  const failedFeeds = ingest.results.filter((r) => !r.ok).length;
+  const failedList = ingest.results.filter((r) => !r.ok);
+  const failedFeeds = failedList.length;
+  const failedLabelNote = failedFeeds
+    ? ` [${failedList.map((f) => f.label).join(", ")} — auto-retries next sweep]`
+    : "";
 
   // 7) Optional free phone report via Telegram Bot (no-op if not configured).
   await sendTelegramOwner(
     [
       `🍸 Last Call Leads — Daily Autopilot Report`,
-      `Feeds: ${okFeeds}/${ALL_STATE_SOURCES.length} OK (${failedFeeds} failed, ${healed.length} self-healed)`,
+      `Feeds: ${okFeeds}/${ALL_STATE_SOURCES.length} OK (${failedFeeds} failed, ${healed.length} self-healed)${failedLabelNote}`,
       `Digests sent: ${digest.sent ?? 0}`,
       autoOutreach
-        ? `Outreach (${autoOutreach.stateName}): ${autoOutreach.sent} fresh + ${autoOutreach.followupsSent} follow-ups`
+        ? `Outreach (${autoOutreach.stateName}): ${autoOutreach.sent} fresh + ${autoOutreach.followupsSent} follow-ups${autoOutreach.inboxSync?.bouncesStopped ? ` (${autoOutreach.inboxSync.bouncesStopped} dead bounce(s) blocked)` : ""}`
         : `Outreach: add OUTREACH_SMTP_ACCOUNTS in Vercel to auto-start`,
       `Elapsed: ${Math.round((Date.now() - started) / 1000)}s`,
     ].join("\n")

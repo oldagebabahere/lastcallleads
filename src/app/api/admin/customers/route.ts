@@ -9,8 +9,9 @@ import { db } from "@/db";
 import { ensureSchema } from "@/db/bootstrap";
 import { emailLog, subscribers } from "@/db/schema";
 import { extractAdminKey, isAdminKey } from "@/lib/auth";
-import { sendWelcome } from "@/lib/email";
+import { sendTrialStarted, sendWelcome } from "@/lib/email";
 import { BRAND } from "@/lib/brand";
+import { outreachSent } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
 import { Resend } from "resend";
 
@@ -194,6 +195,52 @@ export async function POST(req: Request) {
       mode: "created_active",
       welcome: welcome.status,
     });
+  }
+
+  /* ---- start / rescue 7-day trial (for waitlist / abandoned checkout leads) ---- */
+  if (action === "start_trial") {
+    const email = String(body.email ?? "").trim().toLowerCase();
+    if (!email) return Response.json({ ok: false, error: "bad_email" }, { status: 422 });
+    const rows = await db
+      .select()
+      .from(subscribers)
+      .where(eq(subscribers.email, email))
+      .limit(1);
+    if (!rows.length) return Response.json({ ok: false, error: "not_found" }, { status: 404 });
+    const sub = rows[0];
+    const trialEndsAt = new Date(Date.now() + 7 * 86_400_000);
+    await db
+      .update(subscribers)
+      .set({
+        status: "trial",
+        trialEndsAt,
+        trialNotified: false,
+        emailOptOut: false,
+      })
+      .where(eq(subscribers.id, sub.id));
+    const mail = await sendTrialStarted({
+      email: sub.email,
+      states: sub.states,
+      plan: sub.plan,
+    });
+    return Response.json({
+      ok: true,
+      email: sub.email,
+      states: sub.states,
+      trialEndsAt: trialEndsAt.toISOString(),
+      welcomeSent: mail.status,
+    });
+  }
+
+  /* ---- suppress bounced outreach address ------------------------ */
+  if (action === "mark_bounced") {
+    const email = String(body.email ?? "").trim().toLowerCase();
+    if (!email) return Response.json({ ok: false, error: "bad_email" }, { status: 422 });
+    await db
+      .update(outreachSent)
+      .set({ status: "bounced", followupCount: 99, followupSentAt: new Date() })
+      .where(eq(outreachSent.email, email));
+    return Response.json({ ok: true, email, status: "bounced" });
   }
 
   /* ---- pause / resume ------------------------------------------- */

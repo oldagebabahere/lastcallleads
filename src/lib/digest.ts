@@ -93,9 +93,10 @@ export async function runDigest(): Promise<{
     const freshWindow = new Date(Date.now() - 21 * 86_400_000);
     const cityWant = (sub.cityFilter ?? "").trim();
 
-    // Push down state + strict 21-day occurrence freshness + no future-dated renewals + non-TTB + optional city filter.
+    // Push down state + genuine new/issued venue filter + strict 21-day occurrence freshness + no future-dated renewals + non-TTB + optional city filter.
     const conds = [
       inArray(events.state, stateList),
+      inArray(events.eventType, ["NEW_PENDING", "NEW_LICENSE"]),
       gt(events.detectedAt, since),
       gt(events.occurredAt, freshWindow),
       sql`${events.occurredAt} <= now() + interval '1 day'`,
@@ -112,8 +113,9 @@ export async function runDigest(): Promise<{
       .orderBy(desc(events.occurredAt))
       .limit(1000);
 
-    // Fetch license enrichment (phone, address, zip, typeName, sourceUrl) BEFORE ZIP filtering.
+    // Fetch license enrichment (phone, address, zip, typeName, sourceUrl, original filedAt) BEFORE filtering.
     const extra: DigestExtra = new Map();
+    const origFiledByKey = new Map<string, Date | null>();
     const keys = raw.map((e) => e.licenseKey).filter((k): k is string => Boolean(k));
     for (let i = 0; i < keys.length; i += 400) {
       const lic = await db
@@ -125,6 +127,7 @@ export async function runDigest(): Promise<{
           zip: licenses.zip,
           typeName: licenses.typeName,
           sourceUrl: licenses.sourceUrl,
+          filedAt: licenses.filedAt,
         })
         .from(licenses)
         .where(
@@ -134,6 +137,7 @@ export async function runDigest(): Promise<{
           )
         );
       for (const l of lic) {
+        origFiledByKey.set(`${l.state}|${l.key}`, l.filedAt);
         extra.set(`${l.state}|${l.key}`, {
           phone: l.phone,
           address: l.address,
@@ -230,7 +234,16 @@ export async function runDigest(): Promise<{
       }
     }
 
-    let evts = raw;
+    const renewalCutoffMs = Date.now() - 90 * 86_400_000;
+    let evts = raw.filter((e) => {
+      // Never send routine 2-year renewals of established bars (e.g. old NY/TX/OR active licenses)
+      if (e.eventType === "NEW_LICENSE" && e.licenseKey) {
+        if (e.licenseKey.startsWith("OR-L-")) return false;
+        const origFiled = origFiledByKey.get(`${e.state}|${e.licenseKey}`);
+        if (origFiled && origFiled.getTime() < renewalCutoffMs) return false;
+      }
+      return true;
+    });
 
     // 1) ZIP code filter (now genuinely enforced!)
     const zipSet = new Set(

@@ -6,9 +6,31 @@ import net from "node:net";
 
 const PAGES = ["", "/contact", "/contact-us", "/about"];
 const BAD_LOCAL =
-  /^(no-?reply|donotreply|do-not-reply|example|test|sentry|wixpress|webmaster|postmaster|abuse|privacy|unsubscribe|mailer-daemon|phishing|spam|security|fraud|report|reports|legal|compliance|hr|careers|jobs|recruiting|press|media|billing|accounting|noc|dmca|copyright|ethics|whistleblower|investor|investors|ir|claims|complaints|optout|opt-out|support-?abuse|admin-?abuse|customerservice|customer-?service|agencyservices|clientservice|clientsupport|helpdesk|supportdesk|escrow|closing|closings|title|underwriting|policy|policies|auto|claimsdept|accessibility|ada)$/i;
+  /^(no-?reply|donotreply|do-not-reply|example|test|sentry|wixpress|webmaster|postmaster|abuse|privacy|unsubscribe|mailer-daemon|phishing|spam|security|fraud|report|reports|legal|compliance|hr|careers|jobs|recruiting|press|media|billing|accounting|noc|dmca|copyright|ethics|whistleblower|investor|investors|ir|claims|complaints|optout|opt-out|support-?abuse|admin-?abuse|customerservice|customer-?service|agencyservices|clientservice|clientsupport|helpdesk|supportdesk|escrow|closing|closings|title|underwriting|policy|policies|auto|claimsdept|accessibility|ada|loyalty|rewards|beergarden|taproom|tastingroom|tasting|reservations?|booking|bookings|events?|privateevents?|banquets?|catering|weddings?|tours?|merch|merchandise|giftshop|club|wineclub|mugclub|donations?|charity|volunteer|feedback)$/i;
+const TOP_BUYER_LOCAL =
+  /^(sales|wholesale|distribution|distributor|commercial|hospitality|quotes?|newbusiness|partnerships|orders|trade|accounts|onpremise|offpremise)$/i;
 const GOOD_LOCAL =
-  /^(sales|wholesale|distribution|distributor|commercial|hospitality|quotes?|newbusiness|partnerships|orders|contact|info|office|hello|inquiries|inquiry)$/i;
+  /^(contact|info|office|hello|inquiries|inquiry|team)$/i;
+
+const mxCache = new Map<string, boolean>();
+
+async function domainHasMx(domain: string): Promise<boolean> {
+  const clean = domain.trim().toLowerCase();
+  const cached = mxCache.get(clean);
+  if (cached !== undefined) return cached;
+  try {
+    const mx = await Promise.race([
+      dns.resolveMx(clean),
+      new Promise<never>((_, rej) => setTimeout(() => rej(new Error("mx_timeout")), 2_000)),
+    ]);
+    const ok = Array.isArray(mx) && mx.length > 0 && mx.some((r) => Boolean(r.exchange?.trim()));
+    mxCache.set(clean, ok);
+    return ok;
+  } catch {
+    mxCache.set(clean, false);
+    return false;
+  }
+}
 
 function isPrivateIp(ip: string): boolean {
   if (net.isIPv4(ip)) {
@@ -149,13 +171,20 @@ export async function findRealEmail(
       if (/\.(png|jpe?g|gif|svg|webp|css|js)$/i.test(domain)) continue;
       if (BAD_LOCAL.test(local)) continue;
       if (!sameCompany(domain, o.host)) continue;
-      const score = GOOD_LOCAL.test(local) ? 2 : 1;
+      const score = TOP_BUYER_LOCAL.test(local) ? 3 : GOOD_LOCAL.test(local) ? 2 : 1;
       found.set(email, Math.max(found.get(email) ?? 0, score));
     }
     if (found.size && sawBeverageContext) break;
   }
   if (!found.size || !sawBeverageContext) return null;
-  return [...found.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  const ranked = [...found.entries()].sort((a, b) => b[1] - a[1]);
+  for (const [email] of ranked) {
+    const domain = email.split("@")[1];
+    if (domain && (await domainHasMx(domain))) {
+      return email;
+    }
+  }
+  return null;
 }
 
 export async function mapLimit<T, R>(

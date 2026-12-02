@@ -34,6 +34,11 @@ const JUNK_ATTORNEY_NAME_RE =
 const JUNK_BEVERAGE_NAME_RE =
   /\b(walmart|target|costco|sam'?s\s+club|kroger|h-?e-?b\b|publix|safeway|albertsons|walgreens|cvs\b|7-?eleven|circle\s+k|shell\b|chevron|exxon|mobil\b|wawa\b|sheetz|quiktrip|buc-?ee|trader\s+joe|whole\s+foods|aldi\b|lidl\b|dollar\s+general|dollar\s+tree|family\s+dollar|total\s+wine|bevmo|spec'?s\b|twin\s+liquors|goody\s+goody|abc\s+fine\s+wine|meijer|wegmans|giant\s+eagle|stop\s*&\s*shop|food\s+lion|piggly\s+wiggly|winn-?dixie|ralphs|vons|jewel-?osco|speedway|racetrac|loves\s+travel|pilot\s+flying)\b/i;
 
+// Exclude consumer cafes, dine-in restaurants, orchards & estate vineyards that do NOT
+// employ B2B territory reps pitching new bars/restaurants.
+const NON_SUPPLIER_VENUE_RE =
+  /\b(cafe|bistro|grill|pizzeria|pizza|taqueria|cantina|steakhouse|diner|bakery|coffee|orchard|cider\s+mill|farmstead|vineyards?|estate\s+winery|hotel\b|inn\b|resort\b)\b/i;
+
 const JUNK_DOMAINS = [
   "statefarm.com", "allstate.com", "farmers.com", "geico.com", "progressive.com",
   "libertymutual.com", "fredloya.com", "amaxinsurance.com", "prontoinsurance.com",
@@ -74,7 +79,16 @@ export function isJunkProspect(
 
   if (cat === "insurance" && JUNK_INSURANCE_NAME_RE.test(n)) return true;
   if (cat === "attorney" && JUNK_ATTORNEY_NAME_RE.test(n)) return true;
-  if (cat === "beverage" && JUNK_BEVERAGE_NAME_RE.test(n)) return true;
+  if ((cat === "beverage" || cat === "distributor" || cat === "brewery") && JUNK_BEVERAGE_NAME_RE.test(n)) {
+    return true;
+  }
+  if (
+    (cat === "brewery" || cat === "distributor" || cat === "beverage") &&
+    NON_SUPPLIER_VENUE_RE.test(n) &&
+    !/\b(wholesal|distribut|supply|beverage\s+group|imports?)\b/i.test(n)
+  ) {
+    return true;
+  }
   if (cat === "bar") return true;
   return false;
 }

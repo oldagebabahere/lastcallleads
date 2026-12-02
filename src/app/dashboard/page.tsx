@@ -29,6 +29,7 @@ import { hoursAgoMs } from "@/lib/queries";
 import { LIVE_STATE_CODES, stateFullName } from "@/lib/states";
 import RunButtons from "@/components/run-buttons";
 import FlCsvUploader from "@/components/fl-csv-uploader";
+import LinkedInSniper from "@/components/linkedin-sniper";
 import SubscriberActions from "@/components/subscriber-actions";
 import AddClientForm from "@/components/add-client-form";
 import { fmtDate } from "@/lib/fmt";
@@ -112,6 +113,7 @@ export default async function Dashboard({
     city: string | null;
     total: number;
   }[] = [];
+  let sniperBars: { state: string; name: string; city: string }[] = [];
 
   try {
     await ensureSchema();
@@ -129,6 +131,7 @@ export default async function Dashboard({
       health,
       sheet,
       receiptsRes,
+      sniperRes,
     ] = await Promise.all([
       db
         .select({ state: licenses.state, n: sql<number>`count(*)::int` })
@@ -196,6 +199,18 @@ export default async function Dashboard({
            FROM venue_receipts ORDER BY permit, period_end DESC, total DESC`
         )
         .catch(() => ({ rows: [] })),
+      pool
+        .query(
+          `SELECT state, trade_name AS name, coalesce(city, state) AS city
+           FROM events
+           WHERE state IN ('TX', 'NY', 'CA')
+             AND event_type = 'NEW_PENDING'
+             AND trade_name IS NOT NULL
+             AND occurred_at > now() - interval '21 days'
+           ORDER BY occurred_at DESC
+           LIMIT 30`
+        )
+        .catch(() => ({ rows: [] })),
     ]);
 
     byState = stateCounts;
@@ -232,6 +247,18 @@ export default async function Dashboard({
       }))
       .sort((a, b) => b.total - a.total)
       .slice(0, 15);
+    const perStateSeen = new Map<string, number>();
+    sniperBars = [];
+    for (const r of sniperRes.rows as Record<string, unknown>[]) {
+      const st = String(r.state ?? "");
+      const nm = String(r.name ?? "").trim();
+      const ct = String(r.city ?? st).trim();
+      if (!st || !nm) continue;
+      const c = perStateSeen.get(st) ?? 0;
+      if (c >= 2) continue;
+      perStateSeen.set(st, c + 1);
+      sniperBars.push({ state: st, name: nm, city: ct });
+    }
   } catch (err) {
     ready = false;
     dbError = err instanceof Error ? err.message : String(err);
@@ -586,6 +613,19 @@ export default async function Dashboard({
 
         {/* ===== 5. COLLAPSIBLE DEEP DETAILS (CLOSED BY DEFAULT — ZERO CLUTTER!) ===== */}
         <section className="space-y-3">
+          {/* Drawer -1: Fast First-Client LinkedIn Sniper */}
+          <details className="rounded-2xl border border-leaf/45 bg-panel" open>
+            <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4">
+              <span className="font-mono text-xs font-bold tracking-[0.14em] text-leaf">
+                🚀 FASTEST FIRST CLIENT — 1-CLICK LINKEDIN BUYER SNIPER (LIVE BARS PRE-FILLED)
+              </span>
+              <span className="font-mono text-xs text-leaf">EXPAND ▾</span>
+            </summary>
+            <div className="border-t border-line p-5">
+              <LinkedInSniper liveBars={sniperBars} />
+            </div>
+          </details>
+
           {/* Drawer 0: Florida 1-Click Official DBPR CSV Importer */}
           <details className="rounded-2xl border border-amber/40 bg-panel">
             <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4">

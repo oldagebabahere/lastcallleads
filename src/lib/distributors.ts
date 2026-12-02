@@ -105,7 +105,7 @@ async function pullOfficialStateDistributors(state: string): Promise<RawDist[]> 
 
   if (st === "TX") {
     const q = new URLSearchParams({
-      $where: "primary_status='Active' AND license_type in('W','X','LX','BB','BC','G','D')",
+      $where: "primary_status='Active' AND license_type in('W','X','LX','BB','BC')",
       $order: "status_change_date DESC",
       $limit: "350",
     });
@@ -126,7 +126,7 @@ async function pullOfficialStateDistributors(state: string): Promise<RawDist[]> 
   } else if (st === "NY") {
     const q = new URLSearchParams({
       $where:
-        "upper(description) like '%WHOLESAL%' OR upper(description) like '%WINERY%' OR upper(description) like '%DISTILL%' OR upper(description) like '%IMPORTER%'",
+        "upper(description) like '%WHOLESAL%' OR upper(description) like '%IMPORTER%'",
       $limit: "350",
     });
     const rows = await fetchSocrataRows(`https://data.ny.gov/resource/9s3h-dpkz.json?${q}`);
@@ -146,7 +146,7 @@ async function pullOfficialStateDistributors(state: string): Promise<RawDist[]> 
   } else if (st === "CO") {
     const q = new URLSearchParams({
       $where:
-        "upper(license_type) like '%WHOLESAL%' OR upper(license_type) like '%WINERY%' OR upper(license_type) like '%DISTILL%' OR upper(license_type) like '%IMPORTER%'",
+        "upper(license_type) like '%WHOLESAL%' OR upper(license_type) like '%IMPORTER%'",
       $limit: "300",
     });
     const rows = await fetchSocrataRows(`https://data.colorado.gov/resource/ier5-5ms2.json?${q}`);
@@ -165,8 +165,7 @@ async function pullOfficialStateDistributors(state: string): Promise<RawDist[]> 
     }
   } else if (st === "CT") {
     const q = new URLSearchParams({
-      $where:
-        "upper(credential) like '%WHOLESAL%' OR upper(credential) like '%WINERY%' OR upper(credential) like '%MANUFACTUR%'",
+      $where: "upper(credential) like '%WHOLESAL%' OR credential like 'LIW.%'",
       $limit: "250",
     });
     const rows = await fetchSocrataRows(`https://data.ct.gov/resource/ngch-56tr.json?${q}`);
@@ -186,7 +185,7 @@ async function pullOfficialStateDistributors(state: string): Promise<RawDist[]> 
   }
 
   // Universal fallback / supplement for CA, WA, OR, MO, IL (and any state):
-  // Pull licensed wholesalers, wineries, distilleries & importers already in our live `licenses` table!
+  // Pull licensed wholesalers, distributors & importers already in our live `licenses` table!
   if (out.length < 40) {
     const dbRows = await db
       .select({
@@ -204,12 +203,8 @@ async function pullOfficialStateDistributors(state: string): Promise<RawDist[]> 
           or(
             ilike(licenses.typeName, "%wholesal%"),
             ilike(licenses.typeName, "%distribut%"),
-            ilike(licenses.typeName, "%winery%"),
-            ilike(licenses.typeName, "%winegrower%"),
-            ilike(licenses.typeName, "%distill%"),
             ilike(licenses.typeName, "%importer%"),
-            ilike(licenses.typeName, "%cidery%"),
-            inArray(licenses.licenseType, ["02", "17", "18", "74", "W", "X", "LX", "BB", "BC", "G", "D"])
+            inArray(licenses.licenseType, ["17", "18", "W", "X", "LX", "BB", "BC"])
           )
         )
       )

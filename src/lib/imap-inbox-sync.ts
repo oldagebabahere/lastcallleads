@@ -588,8 +588,57 @@ export type InboxSyncReport = {
   forwarded: number;
   autoClosed: number;
   optedOut: number;
+  bouncesStopped: number;
   armedNow?: boolean;
 };
+
+function isBounceMessage(fromEmail: string, subject: string): boolean {
+  if (/(^|[@._-])(mailer-daemon|postmaster|bounce|maildelivery)@/i.test(fromEmail)) {
+    return true;
+  }
+  return /\b(delivery status notification|undeliverable|address not found|mail delivery failed|returned mail|failure notice|delivery incomplete|message blocked|unable to deliver)\b/i.test(
+    subject
+  );
+}
+
+function extractBouncedEmails(
+  headers: Map<string, string>,
+  rawMsg: string,
+  plainBody: string,
+  ownEmails: Set<string>
+): string[] {
+  const found = new Set<string>();
+  const add = (raw: string | undefined) => {
+    if (!raw) return;
+    const clean = raw.trim().toLowerCase().replace(/^[<("']+|[>)"'.,;:\]]+$/g, "");
+    if (!clean.includes("@") || ownEmails.has(clean)) return;
+    if (/(mailer-daemon|postmaster|googlemail\.com|google\.com)$/i.test(clean)) return;
+    found.add(clean);
+  };
+
+  const xFailed = headers.get("x-failed-recipients");
+  if (xFailed) {
+    for (const part of xFailed.split(/[,\s]+/)) add(part);
+  }
+
+  const combined = `${plainBody}\n${rawMsg.slice(0, 12_000)}`;
+  const patterns = [
+    /final-recipient:\s*rfc822;\s*([^\s<>]+@[^\s<>]+)/gi,
+    /original-recipient:\s*rfc822;\s*([^\s<>]+@[^\s<>]+)/gi,
+    /wasn['’]?t delivered to\s+([^\s<>]+@[^\s<>]+)/gi,
+    /could not be delivered to\s+([^\s<>]+@[^\s<>]+)/gi,
+    /delivery to the following recipient(?:s)? failed[^@]{0,120}?([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/gi,
+  ];
+  for (const re of patterns) {
+    for (const m of combined.matchAll(re)) add(m[1]);
+  }
+
+  // Fallback: match any email inside the bounce body that will be intersected with prospectByEmail
+  for (const m of combined.matchAll(/[a-z0-9._%+-]{1,64}@[a-z0-9.-]+\.[a-z]{2,}/gi)) {
+    add(m[0]);
+  }
+  return [...found];
+}
 
 export async function syncInboundRepliesToTelegram(): Promise<InboxSyncReport> {
   await ensureSchema();
@@ -601,7 +650,14 @@ export async function syncInboundRepliesToTelegram(): Promise<InboxSyncReport> {
   }
   const gmailAccounts = pool.filter((a) => a.host.includes("gmail"));
   if (gmailAccounts.length === 0) {
-    return { ok: true, mailboxesChecked: 0, forwarded: 0, autoClosed: 0, optedOut: 0 };
+    return {
+      ok: true,
+      mailboxesChecked: 0,
+      forwarded: 0,
+      autoClosed: 0,
+      optedOut: 0,
+      bouncesStopped: 0,
+    };
   }
 
   // 1) Check or arm the first-boot watermark so historical Gmail messages never flood Telegram!
@@ -693,10 +749,11 @@ export async function syncInboundRepliesToTelegram(): Promise<InboxSyncReport> {
   const subByEmail = new Map(subRows.map((s) => [s.email.toLowerCase(), s]));
   const contactByEmail = new Set(msgRows.map((m) => m.email.toLowerCase()));
 
-  const sinceDateStr = formatImapDate(new Date(Date.now() - 36 * 3_600_000));
+  const sinceDateStr = formatImapDate(new Date(Date.now() - 7 * 86_400_000));
   let forwarded = 0;
   let autoClosed = 0;
   let optedOut = 0;
+  let bouncesStopped = 0;
 
   await mapLimit(gmailAccounts, 3, async (account) => {
     const work = async () => {
@@ -723,7 +780,7 @@ export async function syncInboundRepliesToTelegram(): Promise<InboxSyncReport> {
             }
           }
         }
-        const recentUids = uids.slice(-20);
+        const recentUids = uids.slice(-35);
         for (const uid of recentUids) {
           const fallbackKey = `imap:${account.id}:${uid}`;
           if (seenKeys.has(fallbackKey)) continue;
@@ -742,11 +799,50 @@ export async function syncInboundRepliesToTelegram(): Promise<InboxSyncReport> {
           const { name: fromName, email: fromEmail } = parseFromHeader(
             headers.get("from") ?? ""
           );
+          const subject = decodeMimeWords(headers.get("subject") ?? "(no subject)").trim();
+          const rawMsgId = (headers.get("message-id") ?? "").trim();
+          const msgKey = rawMsgId ? `msgid:${rawMsgId}` : fallbackKey;
+          if (seenKeys.has(msgKey)) continue;
+
+          // 0) AUTOMATIC BOUNCE KILLER: Catch Mail Delivery Subsystem / 550 bounces BEFORE
+          //    skipping automated senders so dead prospect addresses NEVER get Follow-Up #1/#2!
+          if (fromEmail && isBounceMessage(fromEmail, subject)) {
+            const plainBounce = extractMimePlainText(rawMsg);
+            const candidates = extractBouncedEmails(headers, rawMsg, plainBounce, ownEmails);
+            const matchedDead = candidates.filter((em) => prospectByEmail.has(em));
+            if (matchedDead.length > 0) {
+              seenKeys.add(msgKey);
+              seenKeys.add(fallbackKey);
+              for (const deadEmail of matchedDead) {
+                await db
+                  .update(outreachSent)
+                  .set({
+                    status: "bounced",
+                    followupCount: 99,
+                    followupSentAt: new Date(),
+                  })
+                  .where(eq(outreachSent.email, deadEmail))
+                  .catch(() => undefined);
+                bouncesStopped++;
+              }
+              await db
+                .insert(emailLog)
+                .values({
+                  toEmail: matchedDead[0],
+                  subject: `[AUTO-RECEIPT] Bounce suppressed (${matchedDead.join(", ")})`.slice(0, 200),
+                  status: "received",
+                  detail: msgKey.slice(0, 240),
+                  eventCount: 0,
+                })
+                .catch(() => undefined);
+            }
+            continue;
+          }
+
           if (!fromEmail || ownEmails.has(fromEmail) || isAutomatedNoiseSender(fromEmail)) {
             continue;
           }
 
-          const subject = decodeMimeWords(headers.get("subject") ?? "(no subject)").trim();
           if (subject.startsWith("[Website] ")) continue;
 
           const dateRaw = headers.get("date") ?? "";
@@ -754,10 +850,6 @@ export async function syncInboundRepliesToTelegram(): Promise<InboxSyncReport> {
           if (!Number.isNaN(msgTime) && msgTime < minDateMs) {
             continue;
           }
-
-          const rawMsgId = (headers.get("message-id") ?? "").trim();
-          const msgKey = rawMsgId ? `msgid:${rawMsgId}` : fallbackKey;
-          if (seenKeys.has(msgKey)) continue;
 
           const fromDom = fromEmail.split("@")[1] ?? "";
           const matchedProspect =
@@ -1035,6 +1127,7 @@ export async function syncInboundRepliesToTelegram(): Promise<InboxSyncReport> {
     forwarded,
     autoClosed,
     optedOut,
+    bouncesStopped,
     ...(armedNow ? { armedNow: true } : {}),
   };
 }

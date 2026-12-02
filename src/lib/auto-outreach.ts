@@ -6,7 +6,7 @@
 //      same sender mailbox (only if prospect has NOT subscribed yet), doubling reply/trial rates
 //   4) Real local proof — every cold email shows 3 freshly filed bars in the prospect's own state
 //   5) Permanent dedupe in `outreach_sent` (dry runs NEVER block real prospects later)
-import { and, desc, eq, gt, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { ensureSchema } from "@/db/bootstrap";
 import { emailLog, events, outreachSent, prospects, subscribers } from "@/db/schema";
@@ -14,7 +14,9 @@ import { BRAND } from "./brand";
 import { PUBLIC_CONFIG } from "./public-config";
 import { findRealEmail, mapLimit } from "./email-finder";
 import { harvestDistributors } from "./distributors";
+import { isJunkEntity } from "./lead-score";
 import { harvestProspects, isJunkProspect } from "./prospects";
+import { getGenuineNewFilingsByState } from "./real-stats";
 import { runByState } from "./ingest-aggregator";
 import { sendTelegramOwner } from "./notify";
 import { syncInboundRepliesToTelegram, type InboxSyncReport } from "./imap-inbox-sync";
@@ -291,19 +293,25 @@ export async function runAutoOutreach(
   await ensureSchema();
 
   const dailyCap = Math.min(
-    Math.max(opts.limit ?? (Number(process.env.OUTREACH_DAILY_LIMIT ?? 12) || 12), 1),
-    30
+    Math.max(opts.limit ?? (Number(process.env.OUTREACH_DAILY_LIMIT ?? 16) || 16), 1),
+    35
   );
   const perAccountCap = Math.min(
     Math.max(Number(process.env.OUTREACH_PER_ACCOUNT_CAP ?? 15) || 15, 3),
     35
   );
 
-  // Pick a live market (rotates across all 9 verified states daily)
+  // Pick a live market — automatically prefer markets with >= 3 genuine recent filings
+  // so every cold email showcases 3 real newly-filed local bars instead of a 1-bar week!
   let state = (opts.state ?? "").trim().toUpperCase();
   if (!state || !LIVE_STATE_CODES.includes(state)) {
+    const recentByState = await getGenuineNewFilingsByState(21).catch(
+      () => new Map<string, number>()
+    );
+    const activePool = LIVE_STATE_CODES.filter((c) => (recentByState.get(c) ?? 0) >= 3);
+    const poolToUse = activePool.length > 0 ? activePool : ["TX", "NY", "CA", "CT", "OR"];
     const dayIndex = Math.floor(Date.now() / 86_400_000);
-    state = LIVE_STATE_CODES[dayIndex % LIVE_STATE_CODES.length];
+    state = poolToUse[dayIndex % poolToUse.length];
   }
   const fullState = stateFullName(state);
 
@@ -335,7 +343,7 @@ export async function runAutoOutreach(
   // =========================================================================
   const threeDaysAgo = new Date(Date.now() - 3 * 86_400_000);
   const fourDaysAgo = new Date(Date.now() - 4 * 86_400_000);
-  const followupBudget = Math.max(2, Math.floor(dailyCap / 2));
+  const followupBudget = Math.min(6, Math.max(2, Math.floor(dailyCap * 0.4)));
   const dueFollowups = await db
     .select()
     .from(outreachSent)
@@ -471,14 +479,15 @@ export async function runAutoOutreach(
   // PHASE 2 — FRESH PERSONALIZED OUTREACH WITH REAL LOCAL BAR PROOF
   // (Auto-bootstraps state filings if DB is fresh — zero manual clicks ever!)
   // =========================================================================
-  const freshBudget = Math.max(1, dailyCap - followupsSent);
+  const freshBudget = Math.max(3, dailyCap - followupsSent);
   const monthAgo = new Date(Date.now() - 30 * 86_400_000);
-  const fetchRecentBars = () =>
-    db
+  const fetchRecentBars = async () => {
+    const rows = await db
       .select({
         tradeName: events.tradeName,
         city: events.city,
         typeName: events.typeName,
+        eventType: events.eventType,
       })
       .from(events)
       .where(
@@ -486,11 +495,26 @@ export async function runAutoOutreach(
           eq(events.state, state),
           inArray(events.eventType, ["NEW_PENDING", "NEW_LICENSE"]),
           isNotNull(events.tradeName),
-          gt(events.occurredAt, monthAgo)
+          gt(events.occurredAt, monthAgo),
+          sql`${events.occurredAt} <= now() + interval '1 day'`
         )
       )
-      .orderBy(desc(events.occurredAt))
-      .limit(6);
+      .orderBy(
+        sql`CASE WHEN ${events.eventType} = 'NEW_PENDING' THEN 0 ELSE 1 END`,
+        desc(events.occurredAt)
+      )
+      .limit(18);
+    const seenNames = new Set<string>();
+    return rows
+      .filter((r) => {
+        const key = (r.tradeName ?? "").trim().toLowerCase();
+        if (!key || seenNames.has(key)) return false;
+        if (isJunkEntity(r.tradeName, null, r.typeName)) return false;
+        seenNames.add(key);
+        return true;
+      })
+      .slice(0, 6);
+  };
 
   let recentBars = await fetchRecentBars();
   if (recentBars.length === 0) {
@@ -542,8 +566,10 @@ export async function runAutoOutreach(
           sql`NOT EXISTS (
             SELECT 1 FROM outreach_sent os
             WHERE lower(os.company) = lower(${prospects.name})
-              AND os.status = 'sent'
-              AND os.sent_at > now() - interval '120 days'
+              AND (
+                os.status = 'bounced'
+                OR (os.status = 'sent' AND os.sent_at > now() - interval '120 days')
+              )
           )`
         )
       )
@@ -649,8 +675,10 @@ export async function runAutoOutreach(
       .where(
         and(
           inArray(outreachSent.email, emails),
-          eq(outreachSent.status, "sent"),
-          gt(outreachSent.sentAt, cooldownCutoff)
+          or(
+            eq(outreachSent.status, "bounced"),
+            and(eq(outreachSent.status, "sent"), gt(outreachSent.sentAt, cooldownCutoff))
+          )
         )
       ),
     db

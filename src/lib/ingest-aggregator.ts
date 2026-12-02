@@ -39,6 +39,10 @@ export type StateSpec = {
   allowEmpty?: boolean;
   /** Bulk dateless registers seed `licenses` on first pull without flooding `events` */
   isStaticRegister?: boolean;
+  /** Never synthesize `occurredAt = now()` when an active register lacks an original issue date */
+  skipDatelessEvents?: boolean;
+  /** Only emit `events` for `kind === "pending"` rows (prevents active annual renewals from masquerading as new openings) */
+  onlyPendingEvents?: boolean;
   socrata?: {
     host: string;
     dataset: string;
@@ -142,6 +146,7 @@ const TX_ACTIVE_SPEC: StateSpec = {
   state: "TX",
   label: "Texas · active",
   priority: "fast",
+  skipDatelessEvents: true,
   socrata: {
     host: "data.texas.gov",
     dataset: "7hf9-qc9f",
@@ -154,6 +159,8 @@ const TX_ACTIVE_SPEC: StateSpec = {
     const licenseId = cleanNumberId(rec.license_id);
     if (!licenseId) return null;
     const code = clean(rec.license_type);
+    const orig = safeDate(rec.original_issue_date);
+    const isBrandNew = Boolean(orig && orig.getTime() > Date.now() - 60 * 86_400_000);
     return {
       state: "TX",
       key: `TX-L-${licenseId}`,
@@ -169,8 +176,10 @@ const TX_ACTIVE_SPEC: StateSpec = {
       city: normalizeCity(rec.city),
       zip: cleanZip(rec.zip),
       county: cleanCounty(rec.county),
-      filedAt: safeDate(rec.original_issue_date),
-      issuedAt: safeDate(rec.current_issued_date) ?? safeDate(rec.status_change_date),
+      filedAt: orig,
+      issuedAt: isBrandNew
+        ? (safeDate(rec.current_issued_date) ?? safeDate(rec.status_change_date) ?? orig)
+        : orig,
       expiresAt: safeDate(rec.expiration_date, { allowFutureYears: 10 }),
       lat: null,
       lng: null,
@@ -194,6 +203,8 @@ const NY_PENDING_SPEC: StateSpec = {
   map: (rec) => {
     const appId = clean(rec.application_id);
     if (!appId) return null;
+    const appType = `${clean(rec.application_type) ?? ""} ${clean(rec.type) ?? ""}`;
+    if (/renew/i.test(appType)) return null;
     const { lat, lng } = extractGeoPoint(rec);
     const legal = clean(rec.legalname);
     return {
@@ -224,6 +235,7 @@ const NY_ACTIVE_SPEC: StateSpec = {
   state: "NY",
   label: "New York · active",
   priority: "fast",
+  skipDatelessEvents: true,
   socrata: {
     host: "data.ny.gov",
     dataset: "9s3h-dpkz",
@@ -235,6 +247,8 @@ const NY_ACTIVE_SPEC: StateSpec = {
     const permitId = clean(rec.licensepermitid);
     if (!permitId) return null;
     const { lat, lng } = extractGeoPoint(rec);
+    const orig = safeDate(rec.originalissuedate);
+    const isBrandNew = Boolean(orig && orig.getTime() > Date.now() - 60 * 86_400_000);
     return {
       state: "NY",
       key: `NY-L-${permitId}`,
@@ -249,8 +263,10 @@ const NY_ACTIVE_SPEC: StateSpec = {
       city: normalizeCity(rec.city),
       zip: cleanZip(rec.zipcode),
       county: cleanCounty(rec.premisescounty),
-      filedAt: safeDate(rec.originalissuedate),
-      issuedAt: safeDate(rec.lastissuedate) ?? safeDate(rec.effectivedate),
+      filedAt: orig,
+      issuedAt: isBrandNew
+        ? (safeDate(rec.lastissuedate) ?? safeDate(rec.effectivedate) ?? orig)
+        : orig,
       expiresAt: safeDate(rec.expirationdate, { allowFutureYears: 10 }),
       lat,
       lng,
@@ -576,6 +592,7 @@ const CT_PERMITS_SPEC: StateSpec = {
   state: "CT",
   label: "Connecticut · all liquor permits",
   priority: "fast",
+  onlyPendingEvents: true,
   socrata: {
     host: "data.ct.gov",
     dataset: "gwv2-eswx",
@@ -838,6 +855,8 @@ const OR_LICENSES_SPEC: StateSpec = {
   state: "OR",
   label: "Oregon · licensed venues",
   priority: "fast",
+  isStaticRegister: true,
+  skipDatelessEvents: true,
   socrata: {
     host: "data.oregon.gov",
     dataset: "srxe-qkm2",
@@ -868,8 +887,8 @@ const OR_LICENSES_SPEC: StateSpec = {
       city: normalizeCity(rec.city),
       zip,
       county: cleanCounty(rec.county),
-      filedAt: safeDate(rec.effective_date),
-      issuedAt: safeDate(rec.effective_date),
+      filedAt: null,
+      issuedAt: null,
       expiresAt: safeDate(rec.license_expires, { allowFutureYears: 10 }),
       lat: null,
       lng: null,
@@ -1212,9 +1231,10 @@ export async function runOneSource(
       // Bulk static registers never emit events on first seed; afterwards only
       // truly new entries (or dated records within 30d) emit events.
       if (spec.isStaticRegister && isFirstRun) continue;
+      if (spec.onlyPendingEvents && rec.kind !== "pending") continue;
       const when = (rec.filedAt ?? rec.issuedAt)?.getTime();
       if (when === undefined) {
-        if (!isFirstRun && !spec.isStaticRegister) {
+        if (!isFirstRun && !spec.isStaticRegister && !spec.skipDatelessEvents) {
           recentEvents.push(rec);
         }
       } else {

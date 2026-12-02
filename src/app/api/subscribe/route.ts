@@ -102,6 +102,9 @@ export async function POST(req: Request) {
 
   let subscriberId: number;
   if (!cur) {
+    // Always arm a 7-day trial even when `wantCheckout` is clicked! If the user closes Dodo
+    // Checkout without entering a card, they still get 7 days of live morning dossiers + trial
+    // conversion emails instead of falling into a silent "waitlist" black hole!
     const inserted = await db
       .insert(subscribers)
       .values({
@@ -109,24 +112,25 @@ export async function POST(req: Request) {
         name: body.name?.trim().slice(0, 80) || null,
         plan,
         states: stateList.join(","),
-        status: wantCheckout && dodoConfigured() ? "waitlist" : "trial",
-        trialEndsAt:
-          wantCheckout && dodoConfigured()
-            ? null
-            : new Date(Date.now() + 7 * 86_400_000),
+        status: "trial",
+        trialEndsAt: new Date(Date.now() + 7 * 86_400_000),
         ...(refBy ? { refBy } : {}),
       })
       .returning({ id: subscribers.id });
     subscriberId = inserted[0].id;
   } else {
     subscriberId = cur.id;
-    // Only update pending/waitlist/expired records when initiating checkout
+    // Upgrade waitlist records without a prior trial into a live 7-day trial too
+    const grantFreshTrial = !alreadyTrialed && cur.status === "waitlist";
     await db
       .update(subscribers)
       .set({
         states: stateList.join(","),
         plan,
         emailOptOut: false,
+        ...(grantFreshTrial
+          ? { status: "trial", trialEndsAt: new Date(Date.now() + 7 * 86_400_000) }
+          : {}),
         ...(refBy && !cur.refBy ? { refBy } : {}),
       })
       .where(eq(subscribers.id, cur.id));
@@ -143,6 +147,16 @@ export async function POST(req: Request) {
         states: statesCsv,
         returnUrl: `${siteUrl()}/welcome?session=ok&email=${encodeURIComponent(email)}&token=${encodeURIComponent(scopedToken(email, "unlock"))}&states=${encodeURIComponent(statesCsv)}&plan=${encodeURIComponent(plan)}`,
       });
+      if (!alreadyTrialed) {
+        await sendTrialStarted({
+          email,
+          states: stateList.join(", "),
+          plan,
+        }).catch(() => undefined);
+      }
+      await sendTelegramOwner(
+        `💳 DIRECT CHECKOUT STARTED!\nEmail: ${email}\nPlan: ${plan.toUpperCase()} (${plan === "pro" ? "$249/mo" : "$129/mo"})\nStates: ${stateList.join(", ")}\nSafety net: 7-day free trial + welcome leads also armed if they abandon checkout!`
+      ).catch(() => undefined);
       return Response.json({ ok: true, mode: "checkout", checkoutUrl });
     } catch {
       if (alreadyTrialed) {
