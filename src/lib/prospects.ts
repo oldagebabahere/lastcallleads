@@ -234,7 +234,10 @@ async function harvestOpenBreweryDb(state: string): Promise<ProspectRun> {
 
   const pushBrewery = (b: OpenBreweryRow) => {
     const type = (b.brewery_type ?? "").toLowerCase();
-    if (type === "closed") return;
+    // Skip closed venues and single-counter brewpubs/nano pubs that don't distribute to other bars!
+    if (type === "closed" || type === "brewpub" || type === "nano" || type === "bar" || type === "taproom") {
+      return;
+    }
     const name = (b.name ?? "").trim();
     const website = (b.website_url ?? "").trim() || null;
     const phone = (b.phone ?? "").trim() || null;

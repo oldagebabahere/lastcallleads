@@ -29,8 +29,9 @@ import { hoursAgoMs } from "@/lib/queries";
 import { LIVE_STATE_CODES, stateFullName } from "@/lib/states";
 import RunButtons from "@/components/run-buttons";
 import FlCsvUploader from "@/components/fl-csv-uploader";
-import LinkedInSniper from "@/components/linkedin-sniper";
+import LinkedInSniper, { type DirectBuyerLead } from "@/components/linkedin-sniper";
 import SubscriberActions from "@/components/subscriber-actions";
+import { isJunkProspect } from "@/lib/prospects";
 import AddClientForm from "@/components/add-client-form";
 import { fmtDate } from "@/lib/fmt";
 import type { Metadata } from "next";
@@ -66,7 +67,7 @@ export default async function Dashboard({
           <img
             src="/brand-logo.webp"
             alt="Last Call Leads"
-            className="h-10 w-10 rounded-lg border border-amber/40 object-cover"
+            className="h-10 w-10 rounded-lg border border-amber/40 bg-[#050304] object-contain"
           />
           <div>
             <p className="font-mono text-[10px] tracking-[0.2em] text-amber">OWNER ACCESS</p>
@@ -114,6 +115,7 @@ export default async function Dashboard({
     total: number;
   }[] = [];
   let sniperBars: { state: string; name: string; city: string }[] = [];
+  let directBuyers: DirectBuyerLead[] = [];
 
   try {
     await ensureSchema();
@@ -132,6 +134,7 @@ export default async function Dashboard({
       sheet,
       receiptsRes,
       sniperRes,
+      buyersRes,
     ] = await Promise.all([
       db
         .select({ state: licenses.state, n: sql<number>`count(*)::int` })
@@ -211,6 +214,25 @@ export default async function Dashboard({
            LIMIT 30`
         )
         .catch(() => ({ rows: [] })),
+      pool
+        .query(
+          `SELECT p.id, p.name, p.category, p.website, p.phone, p.city, p.state
+           FROM prospects p
+           WHERE p.state IN ('TX', 'NY', 'CA')
+             AND p.category IN ('distributor', 'insurance', 'equipment', 'attorney')
+             AND p.website IS NOT NULL AND p.website <> ''
+             AND NOT EXISTS (
+               SELECT 1 FROM outreach_sent os WHERE lower(os.company) = lower(p.name)
+             )
+           ORDER BY CASE p.category
+             WHEN 'distributor' THEN 1
+             WHEN 'equipment' THEN 2
+             WHEN 'insurance' THEN 3
+             ELSE 4
+           END, p.id DESC
+           LIMIT 90`
+        )
+        .catch(() => ({ rows: [] })),
     ]);
 
     byState = stateCounts;
@@ -258,6 +280,28 @@ export default async function Dashboard({
       if (c >= 2) continue;
       perStateSeen.set(st, c + 1);
       sniperBars.push({ state: st, name: nm, city: ct });
+    }
+    const buyerCountBySt = new Map<string, number>();
+    directBuyers = [];
+    for (const r of buyersRes.rows as Record<string, unknown>[]) {
+      const st = String(r.state ?? "");
+      const nm = String(r.name ?? "").trim();
+      const web = String(r.website ?? "").trim();
+      const cat = String(r.category ?? "").trim();
+      if (!st || !nm || !web) continue;
+      if (isJunkProspect(nm, web, cat)) continue;
+      const c = buyerCountBySt.get(st) ?? 0;
+      if (c >= 9) continue;
+      buyerCountBySt.set(st, c + 1);
+      directBuyers.push({
+        id: Number(r.id),
+        name: nm,
+        category: cat,
+        website: web,
+        phone: r.phone ? String(r.phone) : null,
+        city: r.city ? String(r.city) : null,
+        state: st,
+      });
     }
   } catch (err) {
     ready = false;
@@ -613,16 +657,16 @@ export default async function Dashboard({
 
         {/* ===== 5. COLLAPSIBLE DEEP DETAILS (CLOSED BY DEFAULT — ZERO CLUTTER!) ===== */}
         <section className="space-y-3">
-          {/* Drawer -1: Fast First-Client LinkedIn Sniper */}
+          {/* Drawer -1: Zero-Ban Direct Buyer Closer */}
           <details className="rounded-2xl border border-leaf/45 bg-panel" open>
             <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4">
               <span className="font-mono text-xs font-bold tracking-[0.14em] text-leaf">
-                🚀 FASTEST FIRST CLIENT — 1-CLICK LINKEDIN BUYER SNIPER (LIVE BARS PRE-FILLED)
+                🎯 ZERO-BAN FIRST CLIENT ENGINE — WEBSITE CONTACT FORMS + REDDIT (NO LINKEDIN NEEDED!)
               </span>
               <span className="font-mono text-xs text-leaf">EXPAND ▾</span>
             </summary>
             <div className="border-t border-line p-5">
-              <LinkedInSniper liveBars={sniperBars} />
+              <LinkedInSniper liveBars={sniperBars} directBuyers={directBuyers} />
             </div>
           </details>
 

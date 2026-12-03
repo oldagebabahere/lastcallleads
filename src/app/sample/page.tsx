@@ -224,7 +224,7 @@ export default async function SamplePage() {
                 <img
                   src="/brand-logo.webp"
                   alt="Last Call Leads"
-                  className="mt-0.5 h-9 w-9 shrink-0 rounded-lg border border-amber/45 object-cover"
+                  className="mt-0.5 h-9 w-9 shrink-0 rounded-lg border border-amber/45 bg-[#050304] object-contain"
                 />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-cream">Last Call Leads Alerts</p>

@@ -577,43 +577,51 @@ export async function runAutoOutreach(
   const candidateLimit = Math.min(36, Math.max(16, freshBudget * 4));
   const rotationSalt = `${new Date().toISOString().slice(0, 10)}-${new Date().getUTCHours()}`;
 
-  // Prioritize highest-converting hospitality buyers FIRST (distributors -> craft breweries ->
-  // beverage suppliers -> commercial insurance -> attorneys), exclude companies contacted in
-  // the last 120 days (enables perpetual quarterly re-engagement with fresh local bars!),
-  // and rotate deterministically so outreach NEVER stalls re-scanning the same rows!
+  // Balanced multi-vertical round-robin: pick top prospects evenly across ALL high-ticket B2B
+  // buyer verticals (Distributors, Commercial Liquor Insurance, Equipment/POS, Hospitality Attorneys,
+  // and Production Breweries) so breweries NEVER starve out the 1,900+ Insurance & Legal firms!
   const loadCandidates = async () => {
-    const raw = await db
-      .select()
-      .from(prospects)
-      .where(
-        and(
-          eq(prospects.state, state),
-          inArray(prospects.category, TARGET_CATEGORIES),
-          isNotNull(prospects.website),
-          ne(prospects.website, ""),
-          sql`NOT EXISTS (
+    const perCat = Math.max(5, Math.ceil((candidateLimit * 2) / TARGET_CATEGORIES.length));
+    const catSql = sql.join(
+      TARGET_CATEGORIES.map((c) => sql`${c}`),
+      sql`, `
+    );
+    const res = await db.execute(sql`
+      SELECT id, category, osm_key AS "osmKey", name, phone, website, address, city, state, lat, lng, first_seen_at AS "firstSeenAt"
+      FROM (
+        SELECT p.*,
+          ROW_NUMBER() OVER (
+            PARTITION BY p.category
+            ORDER BY md5(p.id::text || ${rotationSalt})
+          ) AS rn
+        FROM prospects p
+        WHERE p.state = ${state}
+          AND p.category IN (${catSql})
+          AND p.website IS NOT NULL
+          AND p.website <> ''
+          AND NOT EXISTS (
             SELECT 1 FROM outreach_sent os
-            WHERE lower(os.company) = lower(${prospects.name})
+            WHERE lower(os.company) = lower(p.name)
               AND (
                 os.status = 'bounced'
                 OR (os.status = 'sent' AND os.sent_at > now() - interval '120 days')
               )
-          )`
-        )
-      )
-      .orderBy(
-        sql`CASE ${prospects.category}
+          )
+      ) ranked
+      WHERE rn <= ${perCat}
+      ORDER BY rn ASC,
+        CASE category
           WHEN 'distributor' THEN 1
-          WHEN 'brewery' THEN 2
+          WHEN 'insurance' THEN 2
           WHEN 'equipment' THEN 3
-          WHEN 'beverage' THEN 4
-          WHEN 'insurance' THEN 5
+          WHEN 'attorney' THEN 4
+          WHEN 'brewery' THEN 5
           ELSE 6
-        END`,
-        sql`md5(${prospects.id}::text || ${rotationSalt})`
-      )
-      .limit(candidateLimit * 2);
+        END ASC
+      LIMIT ${candidateLimit * 2}
+    `);
 
+    const raw = res.rows as (typeof prospects.$inferSelect)[];
     return raw
       .filter((c) => !isJunkProspect(c.name, c.website, c.category))
       .slice(0, candidateLimit);
@@ -621,24 +629,21 @@ export async function runAutoOutreach(
 
   let candidates = await loadCandidates();
 
-  // Always auto-harvest official Wine & Spirits Distributors & Craft Breweries if a state
-  // lacks them so the pipeline refills itself forever at $0 cost!
+  // Auto-harvest Official Distributors + Commercial Equipment/POS + Insurance if low in this state
   const distCount = candidates.filter((c) => c.category === "distributor").length;
-  const highIntentCount = candidates.filter((c) =>
-    ["distributor", "brewery", "beverage"].includes(c.category)
-  ).length;
+  const equipCount = candidates.filter((c) => c.category === "equipment").length;
 
-  if (distCount < 4) {
+  if (distCount < 3) {
     await Promise.race([
       harvestDistributors(state, 40).catch(() => undefined),
-      new Promise((r) => setTimeout(r, 12_000)),
+      new Promise((r) => setTimeout(r, 10_000)),
     ]);
     candidates = await loadCandidates();
   }
-  if (highIntentCount < 6 || candidates.length < 8) {
+  if (equipCount < 3 || candidates.length < 8) {
     await Promise.race([
-      harvestProspects(state, ["brewery"]).catch(() => undefined),
-      new Promise((r) => setTimeout(r, 12_000)),
+      harvestProspects(state, ["equipment", "insurance"]).catch(() => undefined),
+      new Promise((r) => setTimeout(r, 10_000)),
     ]);
     candidates = await loadCandidates();
   }
@@ -773,8 +778,14 @@ export async function runAutoOutreach(
           ];
     const subject = subjectPool[(qi + new Date().getUTCHours()) % subjectPool.length];
 
-    // LINKLESS PURE PLAIN-TEXT TOUCH #1 (Industry gold standard for 95%+ Primary Inbox!)
-    // Zero HTML tags, zero clickable <a> links, zero spammy sales buttons — triggers real replies!
+    const targetUnlockUrl = `${base}/unlock?e=${encodeURIComponent(target.email)}&s=${encodeURIComponent(state)}&c=${encodeURIComponent(target.company)}&t=${encodeURIComponent(scopedToken(target.email, "unlock"))}`;
+    // 50/50 split on Touch #1: half pure reply-bait, half direct 1-click unlocked dossier
+    // (gives instant Telegram buyer-click alerts on Day 1 while maintaining strong reply velocity!)
+    const ctaLine =
+      qi % 2 === 0
+        ? `I unlocked the street addresses and LLC names for 3 new ${fullState} venues free for your team here (no login needed):\n${targetUnlockUrl}`
+        : `Want me to send over the street addresses and LLC names for these 3? Just reply "yes" and I'll send them right over — or check ${domainPlain} anytime.`;
+
     const text = [
       `Hi ${target.company} team,`,
       ``,
@@ -784,7 +795,7 @@ export async function runAutoOutreach(
       ``,
       pitchTail,
       ``,
-      `Want me to send over the street addresses and LLC names for these 3? Happy to share them free — or you can check out ${domainPlain} anytime.`,
+      ctaLine,
       ``,
       `Best,`,
       `${founder}`,

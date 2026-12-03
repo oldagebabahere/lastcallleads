@@ -91,11 +91,12 @@ export async function GET(req: Request) {
       ? await reprobeAndHealPaused(false).catch(() => [])
       : [];
 
-  // 5.5) Zero-touch prospect pipeline growth: rotate across ALL 9 live states daily
-  //      pulling high-value breweries & beverage distributors automatically when budget allows.
+  // 5.5) Zero-touch prospect pipeline growth: rotate across ALL 9 live states & ALL high-value
+  //      buyer verticals (distributors, commercial equipment/POS, liquor insurance, production breweries).
   if (Date.now() - started < 40_000) {
     const harvestSt = todaysState();
-    const harvestCat = dow % 2 === 0 ? "brewery" : "distributor";
+    const catCycle = ["distributor", "equipment", "insurance", "brewery"] as const;
+    const harvestCat = catCycle[dow % catCycle.length];
     await Promise.race([
       harvestProspects(harvestSt, [harvestCat]).catch(() => undefined),
       new Promise((r) => setTimeout(r, 10_000)),

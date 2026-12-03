@@ -12,7 +12,7 @@ export function LogoMark({
       alt="Last Call Leads crest"
       width={512}
       height={512}
-      className={`rounded-md object-cover ${className}`}
+      className={`rounded-md bg-[#050304] object-contain ${className}`}
     />
   );
 }

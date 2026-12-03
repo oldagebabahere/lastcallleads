@@ -1,86 +1,53 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, ExternalLink } from "lucide-react";
+import { Check, Copy, ExternalLink, Phone } from "lucide-react";
 
-type SniperBar = {
+export type SniperBar = {
   state: string;
   name: string;
   city: string;
 };
 
-const TARGET_SEARCHES: {
+export type DirectBuyerLead = {
+  id: number;
+  name: string;
+  category: string;
+  website: string;
+  phone: string | null;
+  city: string | null;
   state: string;
-  stateLabel: string;
-  role: string;
-  query: string;
-}[] = [
-  {
-    state: "TX",
-    stateLabel: "Texas",
-    role: "Wine & Spirits Territory Reps (TX)",
-    query: '"Territory Manager" OR "On-Premise Sales" ("Southern Glazer" OR "RNDC" OR "Republic National" OR "Specs" OR "Spirits" OR "Wine") Texas',
-  },
-  {
-    state: "TX",
-    stateLabel: "Texas",
-    role: "Toast / SpotOn POS Reps (TX)",
-    query: '"Account Executive" ("Toast" OR "SpotOn" OR "TouchBistro" OR "SkyTab") Texas',
-  },
-  {
-    state: "NY",
-    stateLabel: "New York",
-    role: "Wine & Spirits Sales Reps (NY)",
-    query: '"Sales Representative" OR "Territory Manager" ("Empire Merchants" OR "Southern Glazer" OR "Skurnik" OR "Bowler" OR "Wine" OR "Spirits") "New York"',
-  },
-  {
-    state: "CA",
-    stateLabel: "California",
-    role: "Beverage & Craft Beer Reps (CA)",
-    query: '"Territory Manager" OR "Account Executive" ("Reyes" OR "Southern Glazer" OR "Breakthru" OR "RNDC" OR "Brewing") California',
-  },
-  {
-    state: "TX",
-    stateLabel: "Texas",
-    role: "Hospitality & Liquor Insurance (TX)",
-    query: '"Commercial Insurance" ("Restaurant" OR "Hospitality" OR "Bar" OR "Liquor") Texas',
-  },
-  {
-    state: "NY",
-    stateLabel: "New York",
-    role: "Toast / Restaurant POS Reps (NY)",
-    query: '"Account Executive" ("Toast" OR "SpotOn") "New York"',
-  },
-];
+};
 
-export default function LinkedInSniper({ liveBars }: { liveBars: SniperBar[] }) {
+export default function LinkedInSniper({
+  liveBars,
+  directBuyers = [],
+}: {
+  liveBars: SniperBar[];
+  directBuyers?: DirectBuyerLead[];
+}) {
   const [selectedState, setSelectedState] = useState<"TX" | "NY" | "CA">("TX");
-  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const stateName =
     selectedState === "TX" ? "Texas" : selectedState === "NY" ? "New York" : "California";
   const barsForState = liveBars.filter((b) => b.state === selectedState);
   const b1 = barsForState[0]
     ? `${barsForState[0].name} (${barsForState[0].city})`
-    : `2 new bars in ${stateName}`;
-  const b2 = barsForState[1] ? ` & ${barsForState[1].name} (${barsForState[1].city})` : "";
+    : `2 newly filed bars in ${stateName}`;
+  const b2 = barsForState[1] ? ` and ${barsForState[1].name} (${barsForState[1].city})` : "";
 
-  const notes = [
-    {
-      title: "Connection Note (<280 chars — Safe for 10–15/day)",
-      text: `Hey — saw you cover ${stateName} hospitality accounts. ${b1}${b2} just filed new ${stateName} liquor applications (60-90d pre-opening). Happy to send you their street addresses & LLCs free if helpful for your route!`,
-    },
-    {
-      title: "Reply When They Accept / Say Yes",
-      text: `Awesome — just turned on a free 7-day ${stateName} morning alert for you (no card needed) or you can grab all fresh ${stateName} bar addresses + Google Maps routes directly here: https://lastcallleads.com/?state=${selectedState}#pricing — let me know which cities/ZIPs you cover!`,
-    },
-  ];
+  const contactFormPitch = `Hi team — quick heads-up for your ${stateName} sales rep: ${b1}${b2} just filed official ${stateName} liquor license applications (60-90 days before opening night, before suppliers, insurance, or POS are chosen). You can view a free live sample dossier with street addresses & LLCs at https://lastcallleads.com/sample — happy to send 3 free local leads in your exact city if helpful!`;
 
-  async function copyText(txt: string, idx: number) {
+  const redditPostPitch = `I built a script that checks official state liquor-license portals (TABC, NY SLA, CA ABC, etc.) every morning for brand-new bar & restaurant applications 60-90 days before they open. Happy to drop 5 free newly-filed bar addresses + LLCs for anyone selling POS, alcohol, foodservice, or commercial insurance — comment your city/state and I'll reply with them free.`;
+
+  const filteredBuyers = directBuyers.filter((b) => b.state === selectedState).slice(0, 9);
+
+  async function copyText(txt: string, key: string) {
     try {
       await navigator.clipboard.writeText(txt);
-      setCopiedIdx(idx);
-      window.setTimeout(() => setCopiedIdx(null), 2000);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 2000);
     } catch {
       // clipboard blocked
     }
@@ -88,13 +55,11 @@ export default function LinkedInSniper({ liveBars }: { liveBars: SniperBar[] }) 
 
   return (
     <div className="space-y-4">
-      <p className="text-xs leading-relaxed text-cream/80">
-        <strong className="text-amber">Safe Zero-Ban Playbook (10 mins/day):</strong> Click a buyer
-        group below, then ONLY click <strong>Connect → Add a note</strong> on people whose{" "}
-        <strong>Current Company</strong> is a real restaurant/beverage supplier (e.g.{" "}
-        <span className="text-cream">Toast, SpotOn, Southern Glazer&apos;s, RNDC, Reyes, Sysco</span>{" "}
-        — skip unrelated HR/software reps like Workday!). Send <strong>10–15/day</strong> for a
-        20–30% reply rate.
+      <p className="text-xs leading-relaxed text-cream/85">
+        <strong className="text-leaf">100% Zero-Ban Channels (No LinkedIn Needed!):</strong>{" "}
+        Open any verified {stateName} buyer&apos;s website below → click their{" "}
+        <strong>Contact Us</strong> page → paste the pre-filled pitch! Website contact forms go
+        straight to the owner/sales manager&apos;s inbox with <strong>100% delivery &amp; 0% ban risk</strong>.
       </p>
 
       <div className="flex flex-wrap gap-2">
@@ -109,56 +74,105 @@ export default function LinkedInSniper({ liveBars }: { liveBars: SniperBar[] }) 
                 : "border-line bg-ink text-cream/80 hover:border-amber/50"
             }`}
           >
-            {st === "TX" ? "Texas Pitch" : st === "NY" ? "New York Pitch" : "California Pitch"}
+            {st === "TX" ? "Texas Buyers" : st === "NY" ? "New York Buyers" : "California Buyers"}
           </button>
         ))}
       </div>
 
-      <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-        {TARGET_SEARCHES.map((t) => {
-          const url = `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent(t.query)}`;
-          return (
-            <a
-              key={t.role}
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center justify-between gap-2 rounded-xl border border-line bg-ink px-3.5 py-3 text-xs text-cream transition-colors hover:border-amber/60 hover:text-amber"
+      {/* Copyable Scripts */}
+      <div className="grid gap-3 md:grid-cols-2">
+        <div className="rounded-xl border border-line bg-ink/80 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[10px] font-bold tracking-[0.14em] text-amber">
+              1. WEBSITE &ldquo;CONTACT US&rdquo; FORM PITCH (100% INBOX · ZERO BAN)
+            </span>
+            <button
+              type="button"
+              onClick={() => void copyText(contactFormPitch, "form")}
+              className="inline-flex items-center gap-1 rounded-md border border-amber/50 bg-amber/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-amber hover:bg-amber hover:text-[#140b0e]"
             >
-              <span className="font-medium">{t.role}</span>
-              <ExternalLink className="h-3.5 w-3.5 shrink-0 text-amber" />
-            </a>
-          );
-        })}
+              {copiedKey === "form" ? (
+                <>
+                  <Check className="h-3 w-3" /> COPIED
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3 w-3" /> COPY
+                </>
+              )}
+            </button>
+          </div>
+          <p className="mt-2.5 text-xs leading-relaxed text-cream/90">{contactFormPitch}</p>
+        </div>
+
+        <div className="rounded-xl border border-line bg-ink/80 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[10px] font-bold tracking-[0.14em] text-leaf">
+              2. REDDIT / FB GROUP VALUE POST (r/sales · r/InsurancePros — NO LINK!)
+            </span>
+            <button
+              type="button"
+              onClick={() => void copyText(redditPostPitch, "reddit")}
+              className="inline-flex items-center gap-1 rounded-md border border-leaf/50 bg-leaf/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-leaf hover:bg-leaf hover:text-[#06231a]"
+            >
+              {copiedKey === "reddit" ? (
+                <>
+                  <Check className="h-3 w-3" /> COPIED
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3 w-3" /> COPY
+                </>
+              )}
+            </button>
+          </div>
+          <p className="mt-2.5 text-xs leading-relaxed text-cream/90">{redditPostPitch}</p>
+        </div>
       </div>
 
-      <div className="grid gap-3 md:grid-cols-2">
-        {notes.map((n, idx) => (
-          <div key={n.title} className="rounded-xl border border-line bg-ink/80 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[10px] font-bold tracking-[0.14em] text-amber">
-                {n.title.toUpperCase()}
-              </span>
-              <button
-                type="button"
-                onClick={() => void copyText(n.text, idx)}
-                className="inline-flex items-center gap-1 rounded-md border border-amber/50 bg-amber/15 px-2.5 py-1 font-mono text-[10px] font-semibold text-amber hover:bg-amber hover:text-[#140b0e]"
-              >
-                {copiedIdx === idx ? (
-                  <>
-                    <Check className="h-3 w-3" /> COPIED
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3 w-3" /> COPY
-                  </>
-                )}
-              </button>
-            </div>
-            <p className="mt-2.5 text-xs leading-relaxed text-cream/90">{n.text}</p>
+      {/* Live Uncontacted High-Ticket Buyers from DB */}
+      {filteredBuyers.length > 0 && (
+        <div>
+          <p className="mb-2 font-mono text-[10px] font-semibold tracking-[0.16em] text-smoke">
+            LIVE UNCONTACTED {stateName.toUpperCase()} B2B BUYERS (CLICK WEBSITE → PASTE IN CONTACT FORM):
+          </p>
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredBuyers.map((b) => {
+              const href = /^https?:\/\//i.test(b.website) ? b.website : `https://${b.website}`;
+              return (
+                <div
+                  key={b.id}
+                  className="flex flex-col justify-between gap-2 rounded-xl border border-line bg-ink px-3.5 py-3 text-xs"
+                >
+                  <div>
+                    <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-amber">
+                      {b.category} · {b.city ?? b.state}
+                    </span>
+                    <p className="mt-0.5 truncate font-medium text-cream" title={b.name}>
+                      {b.name}
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-line/60 pt-2">
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-leaf hover:underline"
+                    >
+                      OPEN WEBSITE <ExternalLink className="h-3 w-3" />
+                    </a>
+                    {b.phone && (
+                      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-smoke">
+                        <Phone className="h-2.5 w-2.5" /> {b.phone}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        ))}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
