@@ -490,16 +490,18 @@ export async function runAutoOutreach(
         dryRun++;
       }
 
-      await db
-        .insert(emailLog)
-        .values({
-          toEmail: row.email,
-          subject: `[FOLLOWUP #${nextTouch}] ${subject}`,
-          status: res.status,
-          detail: res.detail,
-          eventCount: 1,
-        })
-        .catch(() => undefined);
+      if (!forceDry) {
+        await db
+          .insert(emailLog)
+          .values({
+            toEmail: row.email,
+            subject: `[FOLLOWUP #${nextTouch}] ${subject}`,
+            status: res.status,
+            detail: res.detail,
+            eventCount: 1,
+          })
+          .catch(() => undefined);
+      }
     }
   }
 
@@ -574,7 +576,7 @@ export async function runAutoOutreach(
     "insurance",
     "attorney",
   ];
-  const candidateLimit = Math.min(36, Math.max(16, freshBudget * 4));
+  const candidateLimit = Math.min(20, Math.max(12, freshBudget * 2));
   const rotationSalt = `${new Date().toISOString().slice(0, 10)}-${new Date().getUTCHours()}`;
 
   // Balanced multi-vertical round-robin: pick top prospects evenly across ALL high-ticket B2B
@@ -629,21 +631,20 @@ export async function runAutoOutreach(
 
   let candidates = await loadCandidates();
 
-  // Auto-harvest Official Distributors + Commercial Equipment/POS + Insurance if low in this state
+  // Auto-harvest Official Distributors + Commercial Equipment/POS + Insurance ONLY when pool is low
   const distCount = candidates.filter((c) => c.category === "distributor").length;
-  const equipCount = candidates.filter((c) => c.category === "equipment").length;
 
-  if (distCount < 3) {
+  if (distCount < 2 && candidates.length < 12) {
     await Promise.race([
-      harvestDistributors(state, 40).catch(() => undefined),
-      new Promise((r) => setTimeout(r, 10_000)),
+      harvestDistributors(state, 25).catch(() => undefined),
+      new Promise((r) => setTimeout(r, 5_000)),
     ]);
     candidates = await loadCandidates();
   }
-  if (equipCount < 3 || candidates.length < 8) {
+  if (candidates.length < 8) {
     await Promise.race([
       harvestProspects(state, ["equipment", "insurance"]).catch(() => undefined),
-      new Promise((r) => setTimeout(r, 10_000)),
+      new Promise((r) => setTimeout(r, 6_000)),
     ]);
     candidates = await loadCandidates();
   }
@@ -663,7 +664,7 @@ export async function runAutoOutreach(
     };
   }
 
-  const foundEmails = await mapLimit(candidates, 5, (c) =>
+  const foundEmails = await mapLimit(candidates, 8, (c) =>
     findRealEmail(c.website, {
       requireBeverageContext: c.osmKey.startsWith("govdist/"),
     })
@@ -853,16 +854,18 @@ export async function runAutoOutreach(
       dryRun++;
     }
 
-    await db
-      .insert(emailLog)
-      .values({
-        toEmail: target.email,
-        subject: `[OUTREACH] ${subject}`,
-        status: res.status,
-        detail: res.detail,
-        eventCount: sampleBars.length,
-      })
-      .catch(() => undefined);
+    if (!forceDry) {
+      await db
+        .insert(emailLog)
+        .values({
+          toEmail: target.email,
+          subject: `[OUTREACH] ${subject}`,
+          status: res.status,
+          detail: res.detail,
+          eventCount: sampleBars.length,
+        })
+        .catch(() => undefined);
+    }
   }
 
   if (failedAccounts.size > 0) {

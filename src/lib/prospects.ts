@@ -34,10 +34,10 @@ const JUNK_ATTORNEY_NAME_RE =
 const JUNK_BEVERAGE_NAME_RE =
   /\b(walmart|target|costco|sam'?s\s+club|kroger|h-?e-?b\b|publix|safeway|albertsons|walgreens|cvs\b|7-?eleven|circle\s+k|shell\b|chevron|exxon|mobil\b|wawa\b|sheetz|quiktrip|buc-?ee|trader\s+joe|whole\s+foods|aldi\b|lidl\b|dollar\s+general|dollar\s+tree|family\s+dollar|total\s+wine|bevmo|spec'?s\b|twin\s+liquors|goody\s+goody|abc\s+fine\s+wine|meijer|wegmans|giant\s+eagle|stop\s*&\s*shop|food\s+lion|piggly\s+wiggly|winn-?dixie|ralphs|vons|jewel-?osco|speedway|racetrac|loves\s+travel|pilot\s+flying)\b/i;
 
-// Exclude consumer cafes, dine-in restaurants, orchards, cideries & small DTC wineries/distilleries
+// Exclude consumer cafes, dine-in restaurants, orchards, cideries & non-B2B consumer shops
 // that do NOT employ territory reps pitching new bars/restaurants.
 const NON_SUPPLIER_VENUE_RE =
-  /\b(cafe|bistro|grill|pizzeria|pizza|taqueria|cantina|steakhouse|diner|bakery|coffee|orchard|cider\s+mill|cidery|cider\b|meadery|farmstead|vineyards?|winery|wines\b|cellars?\b|distilling|distillery|hotel\b|inn\b|resort\b)\b/i;
+  /\b(cafe|bistro|grill|pizzeria|pizza|taqueria|cantina|steakhouse|diner|bakery|coffee|orchard|cider\s+mill|cidery|cider\b|meadery|farmstead|vineyards?|winery|wines\b|cellars?\b|distilling|distillery|hotel\b|inn\b|resort\b|photo\s*booth|360\b|salon|spa\b|boutique)\b/i;
 
 const JUNK_DOMAINS = [
   "statefarm.com", "allstate.com", "farmers.com", "geico.com", "progressive.com",
