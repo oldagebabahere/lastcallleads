@@ -2,14 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { permanentRedirect } from "next/navigation";
 import { Building2, ExternalLink, MapPin, ShieldCheck, Sparkles } from "lucide-react";
-import { and, desc, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { ensureSchema } from "@/db/bootstrap";
-import { emailLog, licenses } from "@/db/schema";
+import { licenses } from "@/db/schema";
 import OneClickTrialButton from "@/components/one-click-trial-button";
 import { Footer, Nav } from "@/components/ui";
 import { isJunkEntity } from "@/lib/lead-score";
-import { sendTelegramOwner } from "@/lib/notify";
 import { LIVE_STATE_SET, stateFullName } from "@/lib/states";
 import { verifyScopedToken } from "@/lib/unsubscribe";
 
@@ -39,47 +38,7 @@ export default async function UnlockDossierPage({
   await ensureSchema();
   const stateName = stateFullName(state);
 
-  // 1) Deduplicated real-time Spy Ping to Owner's Telegram the moment a prospect opens!
-  const spySubject = `[AUTO-RECEIPT] Prospect opened unlock dossier (${state})`;
-  const recentPing = await db
-    .select({ id: emailLog.id })
-    .from(emailLog)
-    .where(
-      and(
-        eq(emailLog.toEmail, email),
-        eq(emailLog.subject, spySubject),
-        sql`${emailLog.createdAt} > now() - interval '12 hours'`
-      )
-    )
-    .limit(1)
-    .catch(() => []);
-
-  if (recentPing.length === 0) {
-    await db
-      .insert(emailLog)
-      .values({
-        toEmail: email,
-        subject: spySubject,
-        status: "received",
-        detail: company || state,
-        eventCount: 1,
-      })
-      .catch(() => undefined);
-
-    await sendTelegramOwner(
-      [
-        `👀🔥 HOT PROSPECT JUST CLICKED YOUR UNLOCK LINK!`,
-        company ? `🏢 Company: ${company}` : "",
-        `📧 Email: ${email}`,
-        `📍 Territory: ${stateName} (${state})`,
-        `They are viewing 3 unlocked ${stateName} bar addresses on-screen right now!`,
-      ]
-        .filter(Boolean)
-        .join("\n")
-    ).catch(() => undefined);
-  }
-
-  // 2) Pull 3 real, freshly filed pending/new venues with complete street addresses & LLCs
+  // Pull 3 real, freshly filed pending/new venues with complete street addresses & LLCs
   const rawVenues = await db
     .select({
       key: licenses.licenseKey,
@@ -214,7 +173,13 @@ export default async function UnlockDossierPage({
             1-click Google Maps multi-stop routes + 19-column CRM CSV). Zero credit card required.
           </p>
           <div className="mt-6">
-            <OneClickTrialButton email={email} stateCode={state} stateName={stateName} />
+            <OneClickTrialButton
+              email={email}
+              stateCode={state}
+              stateName={stateName}
+              token={token}
+              company={company}
+            />
           </div>
           <div className="mt-5 border-t border-line/70 pt-4 font-mono text-[10px] tracking-[0.14em] text-faint">
             OR{" "}

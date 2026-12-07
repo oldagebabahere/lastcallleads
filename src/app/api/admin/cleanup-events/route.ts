@@ -6,11 +6,14 @@
 //   /api/admin/cleanup-events?key=ADMIN_KEY           -> only counts (safe)
 //   /api/admin/cleanup-events?key=ADMIN_KEY&go=1      -> deletes in batches
 // If "remaining" is above 0 after a delete run, just open the link again.
-import { inArray, like, sql } from "drizzle-orm";
+import { eq, inArray, like, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { ensureSchema } from "@/db/bootstrap";
-import { events } from "@/db/schema";
+import { events, prospects } from "@/db/schema";
 import { isAdminKey } from "@/lib/auth";
+import { verifyDistributorHomepage } from "@/lib/distributors";
+import { mapLimit } from "@/lib/email-finder";
+import { isJunkProspect } from "@/lib/prospects";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -29,6 +32,57 @@ export async function GET(req: Request) {
     return Response.json({ ok: false, error: "unauthorized" }, { status: 401 });
   }
   await ensureSchema();
+
+  if (url.searchParams.get("purgeBadProspects") === "1") {
+    const allRows = await db
+      .select({
+        id: prospects.id,
+        category: prospects.category,
+        osmKey: prospects.osmKey,
+        name: prospects.name,
+        website: prospects.website,
+      })
+      .from(prospects)
+      .limit(8000);
+
+    const badIds: number[] = [];
+    const govdistWithSite: { id: number; website: string }[] = [];
+    for (const r of allRows) {
+      if (isJunkProspect(r.name, r.website, r.category)) {
+        badIds.push(r.id);
+        continue;
+      }
+      if (r.osmKey.startsWith("govdist/") && r.website) {
+        govdistWithSite.push({ id: r.id, website: r.website });
+      }
+    }
+
+    const go = url.searchParams.get("go") === "1";
+    let unverifiedDist = 0;
+    if (go) {
+      const checks = await mapLimit(govdistWithSite.slice(0, 180), 12, (d) =>
+        verifyDistributorHomepage(d.website)
+      );
+      checks.forEach((ok, idx) => {
+        if (!ok) {
+          badIds.push(govdistWithSite[idx].id);
+          unverifiedDist++;
+        }
+      });
+      for (let i = 0; i < badIds.length; i += 500) {
+        await db.delete(prospects).where(inArray(prospects.id, badIds.slice(i, i + 500)));
+      }
+    }
+
+    return Response.json({
+      ok: true,
+      mode: go ? "purged-bad-prospects" : "count-bad-prospects",
+      junkMatched: badIds.length - unverifiedDist,
+      unverifiedDistChecked: govdistWithSite.length,
+      unverifiedDistDeleted: unverifiedDist,
+      totalDeleted: go ? badIds.length : 0,
+    });
+  }
 
   if (url.searchParams.get("purgeRenewals") === "1") {
     const go = url.searchParams.get("go") === "1";

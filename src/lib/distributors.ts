@@ -34,6 +34,20 @@ const STOP_WORDS = new Set([
   "partners", "management", "international", "usa", "us", "america", "american",
 ]);
 
+const GENERIC_SINGLE_DOMAINS = new Set([
+  "distributors.com", "distributor.com", "distribution.com", "wholesale.com", "wholesalers.com",
+  "beverages.com", "beverage.com", "imports.com", "importer.com", "importers.com",
+  "spirits.com", "liquor.com", "wine.com", "wines.com", "beer.com", "brands.com",
+  "sales.com", "standardsales.com", "midstate.com", "riverstone.com", "platinumbrands.com",
+  "italianshot.com", "eveenterprise.com", "tequilawine.com", "favoritewine.com",
+]);
+
+const STRICT_PARKED_RE =
+  /\b(buy this domain|domain is for sale|this domain may be for sale|inquire about this domain|hugedomains|afternic|sedoparking|parkingcrew|bodis|dan\.com|godaddy\.com\/forsale|parked free|website expired|account suspended|under construction|coming soon)\b/i;
+
+const STRICT_BEV_HTML_RE =
+  /\b(wholesale|distribut(?:or|ion|ing)|beverage|wine\s*&\s*spirits|spirits|liquor|craft\s+beer|brewing|importer|on-?premise|off-?premise|hospitality|portfolio|retailers|accounts)\b/i;
+
 function candidateDomainsForCompany(rawName: string): string[] {
   // Prefer DBA name if "LEGAL LLC DBA TRADE NAME"
   const dbaPart = rawName.split(/\bdba\b/i).pop() ?? rawName;
@@ -42,25 +56,60 @@ function candidateDomainsForCompany(rawName: string): string[] {
     .replace(/&/g, " ")
     .replace(/[^a-z0-9\s]/g, " ")
     .split(/\s+/)
-    .filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
+    .filter((w) => w.length >= 1 && !STOP_WORDS.has(w));
 
   if (cleanWords.length === 0) return [];
   const joined = cleanWords.join("");
   const firstTwo = cleanWords.slice(0, 2).join("");
-  const firstOne = cleanWords[0];
 
   const out: string[] = [];
-  if (joined.length >= 5 && joined.length <= 28) out.push(`${joined}.com`);
-  if (firstTwo.length >= 5 && firstTwo !== joined && firstTwo.length <= 24) {
+  if (joined.length >= 6 && joined.length <= 28) out.push(`${joined}.com`);
+  if (firstTwo.length >= 6 && firstTwo !== joined && firstTwo.length <= 24) {
     out.push(`${firstTwo}.com`);
   }
-  const hasBevWord = /(wine|winery|vineyard|spirit|distill|brew|beer|cider|bev|liquor|cellar|import|distribut)/.test(
-    joined
-  );
-  if (!hasBevWord && firstOne.length >= 4 && firstOne.length <= 16) {
-    out.push(`${firstOne}wine.com`, `${firstOne}spirits.com`, `${firstOne}beverage.com`);
+  return Array.from(new Set(out))
+    .filter((d) => !GENERIC_SINGLE_DOMAINS.has(d))
+    .slice(0, 2);
+}
+
+export async function verifyDistributorHomepage(websiteUrl: string): Promise<boolean> {
+  try {
+    const u = new URL(/^https?:\/\//i.test(websiteUrl) ? websiteUrl : `https://${websiteUrl}`);
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    if (GENERIC_SINGLE_DOMAINS.has(host)) return false;
+    if (!(await isSafePublicHost(u.hostname))) return false;
+
+    const res = await fetch(u.toString(), {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; LastCallLeadsBot/2.0)" },
+      signal: AbortSignal.timeout(3_500),
+      redirect: "follow",
+      cache: "no-store",
+    });
+    if (!res.ok) return false;
+    const ct = res.headers.get("content-type") ?? "";
+    if (!ct.includes("text/html")) return false;
+    // If redirected to a parking/for-sale domain, reject!
+    const finalHost = new URL(res.url).hostname.toLowerCase().replace(/^www\./, "");
+    if (GENERIC_SINGLE_DOMAINS.has(finalHost)) return false;
+    if (/(sedoparking|afternic|hugedomains|dan\.com|godaddy\.com|parking)/i.test(finalHost)) {
+      return false;
+    }
+
+    const html = (await res.text()).slice(0, 80_000);
+    const stripped = html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    if (stripped.length < 350) return false;
+    if (STRICT_PARKED_RE.test(html) || STRICT_PARKED_RE.test(stripped)) return false;
+    if (!STRICT_BEV_HTML_RE.test(stripped)) return false;
+    return true;
+  } catch {
+    return false;
   }
-  return Array.from(new Set(out)).slice(0, 3);
 }
 
 async function resolveVerifiedDomainByDns(rawName: string): Promise<string | null> {
@@ -73,9 +122,12 @@ async function resolveVerifiedDomainByDns(rawName: string): Promise<string | nul
       ]);
       if (!Array.isArray(mx) || mx.length === 0) continue;
       if (!(await isSafePublicHost(domain))) continue;
-      return `https://${domain}`;
+      const url = `https://${domain}`;
+      if (await verifyDistributorHomepage(url)) {
+        return url;
+      }
     } catch {
-      // domain does not exist or has no MX records — move on fast (~30ms)
+      // domain does not exist, parked, or lacks beverage context — skip cleanly
     }
   }
   return null;

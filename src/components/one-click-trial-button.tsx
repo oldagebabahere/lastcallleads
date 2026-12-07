@@ -1,19 +1,41 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRight, CheckCircle2, LoaderCircle } from "lucide-react";
 
 export default function OneClickTrialButton({
   email,
   stateCode,
   stateName,
+  token,
+  company,
 }: {
   email: string;
   stateCode: string;
   stateName: string;
+  token?: string;
+  company?: string;
 }) {
   const [phase, setPhase] = useState<"idle" | "loading" | "done" | "error">("idle");
   const [msg, setMsg] = useState("");
+
+  useEffect(() => {
+    if (!token) return;
+    if (typeof navigator !== "undefined" && navigator.webdriver) return;
+    const timer = window.setTimeout(() => {
+      void fetch("/api/unlock-ping", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email,
+          state: stateCode,
+          company: company ?? "",
+          token,
+        }),
+      }).catch(() => undefined);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [email, stateCode, company, token]);
 
   async function activate() {
     if (phase === "loading") return;

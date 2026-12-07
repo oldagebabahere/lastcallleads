@@ -243,6 +243,32 @@ export async function POST(req: Request) {
     return Response.json({ ok: true, email, status: "bounced" });
   }
 
+  /* ---- mark website contact form / manual outreach done --------- */
+  if (action === "mark_manual_outreach") {
+    const company = String(body.company ?? "").trim().slice(0, 140);
+    const state = String(body.state ?? "TX").trim().toUpperCase().slice(0, 4);
+    const category = String(body.category ?? "insurance").trim().slice(0, 40);
+    const website = String(body.website ?? "").trim().slice(0, 120);
+    if (!company) return Response.json({ ok: false, error: "bad_company" }, { status: 422 });
+    const slug = company.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 32) || "buyer";
+    const keyEmail = `form+${slug}@manual.lastcallleads.internal`;
+    await db
+      .insert(outreachSent)
+      .values({
+        email: keyEmail,
+        company,
+        state,
+        category,
+        status: "sent",
+        senderAccount: "manual_form",
+        lastSubject: `Contact Form: ${website}`,
+        followupCount: 2,
+        followupSentAt: new Date(),
+      })
+      .onConflictDoNothing();
+    return Response.json({ ok: true, company, state });
+  }
+
   /* ---- pause / resume ------------------------------------------- */
   if (action === "set_status") {
     const email = String(body.email ?? "").trim().toLowerCase();

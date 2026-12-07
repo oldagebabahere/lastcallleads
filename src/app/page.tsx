@@ -178,8 +178,18 @@ export default async function Home() {
           "Daily beverage-sales dossiers for new bars, restaurants & liquor stores across 9 verified US markets — 60 to 90 days before doors open.",
       },
       {
+        "@type": "Organization",
+        name: BRAND.name,
+        url: `${baseUrl}/`,
+        logo: `${baseUrl}/brand-logo.png`,
+        description:
+          "B2B hospitality intelligence tracking official state liquor-license applications 60 to 90 days before venue opening across 9 US states.",
+      },
+      {
         "@type": "Product",
         name: `${BRAND.name} — Beverage Territory Dossiers`,
+        image: `${baseUrl}/og.png`,
+        brand: { "@type": "Brand", name: BRAND.name },
         description:
           "Same-morning dossiers for new bar & liquor-store filings: street addresses, legal LLCs, phones where filed, beverage program fit, 1-click owner search & 19-column CRM CSV.",
         offers: [
@@ -188,6 +198,9 @@ export default async function Home() {
             name: "Territory",
             price: "129.00",
             priceCurrency: "USD",
+            availability: "https://schema.org/InStock",
+            priceValidUntil: "2027-12-31",
+            url: `${baseUrl}/#pricing`,
             category: "1 live market, per month",
           },
           {
@@ -195,6 +208,9 @@ export default async function Home() {
             name: "Multi-State",
             price: "249.00",
             priceCurrency: "USD",
+            availability: "https://schema.org/InStock",
+            priceValidUntil: "2027-12-31",
+            url: `${baseUrl}/#pricing`,
             category: "Up to 3 live markets, per month",
           },
           {
@@ -202,6 +218,9 @@ export default async function Home() {
             name: "All-9 Enterprise",
             price: "499.00",
             priceCurrency: "USD",
+            availability: "https://schema.org/InStock",
+            priceValidUntil: "2027-12-31",
+            url: `${baseUrl}/#pricing`,
             category: "All 9 live markets + REST API, per month",
           },
         ],

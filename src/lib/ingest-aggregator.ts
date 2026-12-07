@@ -659,6 +659,7 @@ const WA_SPEC: StateSpec = {
   label: "Washington · LCB renewals",
   priority: "fast",
   isStaticRegister: true,
+  skipDatelessEvents: true,
   socrata: {
     host: "data.wa.gov",
     dataset: "9dee-kzm5",
@@ -686,9 +687,9 @@ const WA_SPEC: StateSpec = {
       city: normalizeCity(rec.city ?? rec.cityname),
       zip: cleanZip(rec.zipcode),
       county: cleanCounty(rec.countyname ?? rec.countycode),
-      filedAt: safeDate(rec.renewaldate),
-      issuedAt: safeDate(rec.renewaldate),
-      expiresAt: null,
+      filedAt: null,
+      issuedAt: null,
+      expiresAt: safeDate(rec.renewaldate, { allowFutureYears: 5 }),
       lat,
       lng,
       sourceUrl: "https://data.wa.gov/d/9dee-kzm5",
@@ -1254,7 +1255,9 @@ export async function runOneSource(
 
   // FAKE-LEADS GUARD: if a source suddenly reports >50% unseen keys after
   // previously succeeding, its ID format likely mutated — block insert.
-  if (!force && !isFirstRun) {
+  // Static renewal registers (e.g. WA_SPEC ordered by renewaldate DESC) naturally
+  // rotate monthly batches into their top-N slice and retain deterministic prefixes.
+  if (!force && !isFirstRun && !spec.isStaticRegister) {
     const median = await priorMedianRows(spec.label);
     if (median >= 1000 && toInsert.length >= 1000 && toInsert.length > median * 0.5) {
       return {

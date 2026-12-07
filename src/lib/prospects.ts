@@ -16,20 +16,19 @@ import { harvestDistributors } from "@/lib/distributors";
 export const PROSPECT_CATEGORIES = [
   { id: "distributor", label: "Beverage & food distributors", tag: '["wholesale"~"beverages|alcohol|wine|beer|food"]' },
   { id: "brewery", label: "Craft breweries, wineries & distilleries", tag: '["craft"~"brewery|winery|distillery"]' },
-  { id: "equipment", label: "Commercial bar, kitchen & POS suppliers", tag: '["shop"~"kitchen|appliance|restaurant_supply|electronics"]' },
+  { id: "equipment", label: "Commercial bar, kitchen & POS suppliers", tag: '["wholesale"~"restaurant|kitchen|food|beverage|hotel"]' },
   { id: "beverage", label: "Independent wine & spirits shops", tag: '["shop"~"wine|alcohol|beverages"]' },
   { id: "insurance", label: "Commercial liquor insurance", tag: '["office"="insurance"]' },
   { id: "attorney", label: "Hospitality & business attorneys", tag: '["office"="lawyer"]' },
 ] as const;
 
-// Strict B2B quality filter — blocks consumer car/home/title insurance chains
-// (State Farm, Allstate, Fred Loya, A-MAX, Stewart Title), divorce/PI lawyers,
-// and big-box grocery/gas chains so outreach quota ONLY hits real hospitality buyers.
+// Strict B2B quality filter — blocks consumer car/home/crop/title insurance chains,
+// divorce/PI/accident lawyers, big-box grocery/gas chains, and parked generic domains.
 const JUNK_INSURANCE_NAME_RE =
-  /\b(state\s*farm|allstate|geico|progressive|farmers\s+ins|liberty\s+mutual|fred\s*loya|a-?max|pronto\s+ins|freeway\s+ins|acceptance\s+ins|direct\s+auto|nationwide|usaa|aaa\b|american\s+family|country\s+financial|shelter\s+ins|farm\s+bureau|metlife|prudential|new\s+york\s+life|northwestern\s+mutual|edward\s+jones|aflac|blue\s*cross|humana|united\s*health|medicare|medicaid|dental|vision\s+ins|title\s+(co|company|agency|ins|group|services)|stewart\s+title|first\s+american|old\s+republic|chicago\s+title|fidelity\s+national|bail\s+bond|auto\s+ins|car\s+ins|sr-?22|life\s+ins|health\s+ins|funeral|burial|homeowners?\s+ins|renters?\s+ins|pet\s+ins|veronica'?s\s+ins|la\s+familia\s+auto|fiesta\s+auto|adriana'?s\s+ins|seguros?\s+de\s+auto|seguro\s+barato)\b/i;
+  /\b(state\s*farm|allstate|geico|progressive|farmers\s+ins|liberty\s+mutual|fred\s*loya|a-?max|pronto\s+ins|freeway\s+ins|acceptance\s+ins|direct\s+auto|nationwide|usaa|aaa\b|american\s+family|country\s+financial|shelter\s+ins|farm\s+bureau|metlife|prudential|new\s+york\s+life|northwestern\s+mutual|edward\s+jones|aflac|blue\s*cross|humana|united\s*health|medicare|medicaid|dental|vision\s+ins|title\s+(co|company|agency|ins|group|services)|haletitle|stewart\s+title|first\s+american|old\s+republic|chicago\s+title|fidelity\s+national|bail\s+bond|auto\s+ins|car\s+ins|crop\s+ins|sr-?22|life\s+ins|health\s+ins|funeral|burial|homeowners?\s+ins|renters?\s+ins|pet\s+ins|veronica'?s\s+ins|la\s+familia\s+auto|fiesta\s+auto|adriana'?s\s+ins|seguros?|seguro\s+barato)\b/i;
 
 const JUNK_ATTORNEY_NAME_RE =
-  /\b(personal\s+injury|injury\s+law|accident|car\s+wreck|truck\s+accident|divorce|family\s+law|criminal\s+defense|criminal\s+law|\bdui\b|\bdwi\b|immigration|bankruptcy|probate|estate\s+plan|wills?\s*&?\s*trusts?|workers?\s*comp|social\s+security|disability|patent|trademark|public\s+defender|district\s+attorney|county\s+attorney|city\s+attorney|legal\s+aid|child\s+support|adoption|medical\s+malpractice|slip\s+and\s+fall|traffic\s+ticket|expungement|asylum|deportation)\b/i;
+  /\b(personal\s+injury|injury\s+law|trial\s+lawyers?|triallawyers?|accident|car\s+wreck|truck\s+accident|divorce|family\s+law|criminal\s+defense|criminal\s+law|\bdui\b|\bdwi\b|immigration|bankruptcy|probate|estate\s+plan|wills?\s*&?\s*trusts?|workers?\s*comp|social\s+security|disability|patent|trademark|public\s+defender|district\s+attorney|county\s+attorney|city\s+attorney|legal\s+aid|child\s+support|adoption|medical\s+malpractice|slip\s+and\s+fall|traffic\s+ticket|expungement|asylum|deportation)\b/i;
 
 const JUNK_BEVERAGE_NAME_RE =
   /\b(walmart|target|costco|sam'?s\s+club|kroger|h-?e-?b\b|publix|safeway|albertsons|walgreens|cvs\b|7-?eleven|circle\s+k|shell\b|chevron|exxon|mobil\b|wawa\b|sheetz|quiktrip|buc-?ee|trader\s+joe|whole\s+foods|aldi\b|lidl\b|dollar\s+general|dollar\s+tree|family\s+dollar|total\s+wine|bevmo|spec'?s\b|twin\s+liquors|goody\s+goody|abc\s+fine\s+wine|meijer|wegmans|giant\s+eagle|stop\s*&\s*shop|food\s+lion|piggly\s+wiggly|winn-?dixie|ralphs|vons|jewel-?osco|speedway|racetrac|loves\s+travel|pilot\s+flying)\b/i;
@@ -37,7 +36,7 @@ const JUNK_BEVERAGE_NAME_RE =
 // Exclude consumer cafes, dine-in restaurants, orchards, cideries & non-B2B consumer shops
 // that do NOT employ territory reps pitching new bars/restaurants.
 const NON_SUPPLIER_VENUE_RE =
-  /\b(cafe|bistro|grill|pizzeria|pizza|taqueria|cantina|steakhouse|diner|bakery|coffee|orchard|cider\s+mill|cidery|cider\b|meadery|farmstead|vineyards?|winery|wines\b|cellars?\b|distilling|distillery|hotel\b|inn\b|resort\b|photo\s*booth|360\b|salon|spa\b|boutique)\b/i;
+  /\b(cafe|bistro|grill|pizzeria|pizza|taqueria|cantina|steakhouse|diner|bakery|coffee|orchard|cider\s+mill|cidery|cider\b|meadery|farmstead|vineyards?|winery|wines\b|cellars?\b|distilling|distillery|hotel\b|inn\b|resort\b|photo\s*booth|360\b|salon|spa\b|boutique|discovery\s+center|visitor\s+center|museum|historical|association|society|guild|institute|council|foundation)\b/i;
 
 const JUNK_DOMAINS = [
   "statefarm.com", "allstate.com", "farmers.com", "geico.com", "progressive.com",
@@ -70,6 +69,19 @@ export function isJunkProspect(
         return true;
       }
       if (JUNK_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`))) {
+        return true;
+      }
+      if (
+        /^(distributors|distributor|wholesale|beverages|spirits|liquor|wine|beer|midstate|riverstone|standardsales|tequilawine|favoritewine|italianshot|platinumbrands|eveenterprise)\.com$/i.test(
+          host
+        )
+      ) {
+        return true;
+      }
+      if (cat === "attorney" && /(accident|injury|triallawyer|divorce|dui|dwi|criminal|bail)/i.test(host)) {
+        return true;
+      }
+      if (cat === "insurance" && /(title|crop|autoins|bailee|bailbond|medicare|healthins)/i.test(host)) {
         return true;
       }
     } catch {

@@ -3,6 +3,10 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Don't advertise the framework (minor security-through-obscurity win).
   poweredByHeader: false,
+  // Disable streaming metadata into <body> for all user-agents so Google, Bing,
+  // Semrush, Ahrefs, ChatGPT, Perplexity & social unfurlers ALWAYS find <title>,
+  // <meta name="description">, og:*, canonical & robots cleanly inside <head>.
+  htmlLimitedBots: /.*/,
   // Force all human & search-engine traffic off *.vercel.app onto canonical https://lastcallleads.com
   // while leaving /api/* untouched so internal Vercel crons/webhooks never drop Authorization headers.
   async redirects() {

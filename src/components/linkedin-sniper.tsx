@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, ExternalLink, Phone } from "lucide-react";
+import { Check, CheckCircle2, Copy, ExternalLink, Phone } from "lucide-react";
 
 export type SniperBar = {
   state: string;
@@ -19,15 +19,28 @@ export type DirectBuyerLead = {
   state: string;
 };
 
+function shortHost(url: string): string {
+  try {
+    return new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`)
+      .hostname.replace(/^www\./i, "");
+  } catch {
+    return url;
+  }
+}
+
 export default function LinkedInSniper({
   liveBars,
   directBuyers = [],
+  adminKey = "",
 }: {
   liveBars: SniperBar[];
   directBuyers?: DirectBuyerLead[];
+  adminKey?: string;
 }) {
   const [selectedState, setSelectedState] = useState<"TX" | "NY" | "CA">("TX");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [doneIds, setDoneIds] = useState<number[]>([]);
+  const [savingId, setSavingId] = useState<number | null>(null);
 
   const stateName =
     selectedState === "TX" ? "Texas" : selectedState === "NY" ? "New York" : "California";
@@ -41,7 +54,11 @@ export default function LinkedInSniper({
 
   const redditPostPitch = `I built a script that checks official state liquor-license portals (TABC, NY SLA, CA ABC, etc.) every morning for brand-new bar & restaurant applications 60-90 days before they open. Happy to drop 5 free newly-filed bar addresses + LLCs for anyone selling POS, alcohol, foodservice, or commercial insurance — comment your city/state and I'll reply with them free.`;
 
-  const filteredBuyers = directBuyers.filter((b) => b.state === selectedState).slice(0, 9);
+  const doneSet = new Set(doneIds);
+  const remainingInState = directBuyers.filter(
+    (b) => b.state === selectedState && !doneSet.has(b.id)
+  );
+  const visibleBuyers = remainingInState.slice(0, 9);
 
   async function copyText(txt: string, key: string) {
     try {
@@ -53,13 +70,33 @@ export default function LinkedInSniper({
     }
   }
 
+  async function markSent(b: DirectBuyerLead) {
+    if (savingId === b.id) return;
+    setSavingId(b.id);
+    setDoneIds((prev) => [...prev, b.id]);
+    if (adminKey) {
+      await fetch(`/api/admin/customers?key=${encodeURIComponent(adminKey)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "mark_manual_outreach",
+          company: b.name,
+          state: b.state,
+          category: b.category,
+          website: shortHost(b.website),
+        }),
+      }).catch(() => undefined);
+    }
+    setSavingId(null);
+  }
+
   return (
     <div className="space-y-4">
       <p className="text-xs leading-relaxed text-cream/85">
-        <strong className="text-leaf">100% Zero-Ban Channels (No LinkedIn Needed!):</strong>{" "}
-        Open any verified {stateName} buyer&apos;s website below → click their{" "}
-        <strong>Contact Us</strong> page → paste the pre-filled pitch! Website contact forms go
-        straight to the owner/sales manager&apos;s inbox with <strong>100% delivery &amp; 0% ban risk</strong>.
+        <strong className="text-leaf">100% Real Verified Websites (0% Parked Domains!):</strong>{" "}
+        Open any {stateName} company below → click their <strong>Contact Us</strong> page → paste
+        the pitch → tap <strong className="text-amber">MARK DONE ✓</strong> and a brand-new
+        company slides in immediately! (Done companies also auto-rotate out daily.)
       </p>
 
       <div className="flex flex-wrap gap-2">
@@ -131,14 +168,18 @@ export default function LinkedInSniper({
       </div>
 
       {/* Live Uncontacted High-Ticket Buyers from DB */}
-      {filteredBuyers.length > 0 && (
+      {visibleBuyers.length > 0 ? (
         <div>
-          <p className="mb-2 font-mono text-[10px] font-semibold tracking-[0.16em] text-smoke">
-            LIVE UNCONTACTED {stateName.toUpperCase()} B2B BUYERS (CLICK WEBSITE → PASTE IN CONTACT FORM):
-          </p>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="font-mono text-[10px] font-semibold tracking-[0.16em] text-smoke">
+              UNCONTACTED {stateName.toUpperCase()} BUYERS ({remainingInState.length} QUEUED ·{" "}
+              {doneIds.length} DONE TODAY):
+            </p>
+          </div>
           <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredBuyers.map((b) => {
+            {visibleBuyers.map((b) => {
               const href = /^https?:\/\//i.test(b.website) ? b.website : `https://${b.website}`;
+              const host = shortHost(b.website);
               return (
                 <div
                   key={b.id}
@@ -151,6 +192,7 @@ export default function LinkedInSniper({
                     <p className="mt-0.5 truncate font-medium text-cream" title={b.name}>
                       {b.name}
                     </p>
+                    <p className="mt-0.5 truncate font-mono text-[10px] text-smoke">{host}</p>
                   </div>
                   <div className="flex items-center justify-between gap-2 border-t border-line/60 pt-2">
                     <a
@@ -159,19 +201,37 @@ export default function LinkedInSniper({
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 font-mono text-[10px] font-semibold text-leaf hover:underline"
                     >
-                      OPEN WEBSITE <ExternalLink className="h-3 w-3" />
+                      OPEN SITE <ExternalLink className="h-3 w-3" />
                     </a>
-                    {b.phone && (
-                      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-smoke">
-                        <Phone className="h-2.5 w-2.5" /> {b.phone}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-2">
+                      {b.phone && (
+                        <span
+                          className="hidden items-center gap-1 font-mono text-[10px] text-faint sm:inline-flex"
+                          title={b.phone}
+                        >
+                          <Phone className="h-2.5 w-2.5" />
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void markSent(b)}
+                        className="inline-flex items-center gap-1 rounded border border-amber/40 bg-amber/10 px-2 py-0.5 font-mono text-[9px] font-semibold text-amber hover:bg-amber hover:text-[#140b0e]"
+                        title="Remove from list & swap in next company"
+                      >
+                        <CheckCircle2 className="h-2.5 w-2.5" /> MARK DONE
+                      </button>
+                    </div>
                   </div>
                 </div>
               );
             })}
           </div>
         </div>
+      ) : (
+        <p className="rounded-lg border border-line bg-ink/70 px-4 py-3 font-mono text-xs text-smoke">
+          All queued {stateName} buyers in this batch are marked done! Switch states above or
+          refresh after the daily sweep for fresh companies.
+        </p>
       )}
     </div>
   );

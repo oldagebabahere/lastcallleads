@@ -52,12 +52,14 @@ export const metadata: Metadata = {
       "Applications filed = buyers deciding in the next 60–90 days. Be the first call.",
     type: "website",
     siteName: BRAND.name,
+    images: [{ url: "/og.png", width: 1024, height: 1024, alt: BRAND.name }],
   },
   twitter: {
     card: "summary_large_image",
     title: `${BRAND.name} — new liquor filings, before the doors open`,
     description:
       "Applications filed = buyers deciding in the next 60–90 days. Be the first call.",
+    images: ["/og.png"],
   },
 };
 

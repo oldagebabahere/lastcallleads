@@ -56,18 +56,20 @@ export async function generateMetadata({
         : e.eventType === "STATUS_CHANGE"
           ? "status update"
           : "license issued";
+    const place = [e.city, e.state].filter(Boolean).join(", ") || e.state;
+    const dateLabel = e.occurredAt ? ` (${fmtDate(e.occurredAt)})` : "";
+    const typeLabel = e.typeName ? `${e.typeName} ` : "liquor-license ";
     if (locked) {
       return {
-        title: `New liquor-license ${verb} in ${e.city ?? e.state}`,
-        description:
-          "A new venue just filed with the state. Full beverage dossier unlocks after 7 days — subscribers receive it the same morning.",
+        title: `New ${typeLabel}${verb} in ${place}${dateLabel} · Filing #${numId}`,
+        description: `Official ${place} ${typeLabel.trim()} ${verb}${dateLabel}. Full street address, LLC entity & beverage dossier unlock after 7 days — subscribers receive it the same morning.`,
         alternates: { canonical: `/feed/${numId}` },
       };
     }
     const name = e.tradeName ?? e.ownerName ?? "New applicant";
     return {
-      title: `${name} — ${verb} in ${e.city ?? e.state}`,
-      description: e.summary,
+      title: `${name} — ${verb} in ${place} · Filing #${numId}`,
+      description: e.summary || `${name} (${typeLabel.trim()}) ${verb} in ${place}${dateLabel}.`,
       alternates: { canonical: `/feed/${numId}` },
     };
   } catch {

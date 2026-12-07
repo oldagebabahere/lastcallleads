@@ -216,21 +216,23 @@ export default async function Dashboard({
         .catch(() => ({ rows: [] })),
       pool
         .query(
-          `SELECT p.id, p.name, p.category, p.website, p.phone, p.city, p.state
+          `SELECT p.id, p.name, p.category, p.website, p.phone, p.city, p.state, p.osm_key
            FROM prospects p
            WHERE p.state IN ('TX', 'NY', 'CA')
-             AND p.category IN ('distributor', 'insurance', 'equipment', 'attorney')
+             AND p.category IN ('insurance', 'equipment', 'distributor', 'attorney', 'brewery')
              AND p.website IS NOT NULL AND p.website <> ''
+             AND p.osm_key NOT LIKE 'govdist/%'
              AND NOT EXISTS (
                SELECT 1 FROM outreach_sent os WHERE lower(os.company) = lower(p.name)
              )
            ORDER BY CASE p.category
-             WHEN 'distributor' THEN 1
+             WHEN 'insurance' THEN 1
              WHEN 'equipment' THEN 2
-             WHEN 'insurance' THEN 3
-             ELSE 4
+             WHEN 'distributor' THEN 3
+             WHEN 'attorney' THEN 4
+             ELSE 5
            END, p.id DESC
-           LIMIT 90`
+           LIMIT 240`
         )
         .catch(() => ({ rows: [] })),
     ]);
@@ -291,7 +293,7 @@ export default async function Dashboard({
       if (!st || !nm || !web) continue;
       if (isJunkProspect(nm, web, cat)) continue;
       const c = buyerCountBySt.get(st) ?? 0;
-      if (c >= 9) continue;
+      if (c >= 30) continue;
       buyerCountBySt.set(st, c + 1);
       directBuyers.push({
         id: Number(r.id),
@@ -666,7 +668,7 @@ export default async function Dashboard({
               <span className="font-mono text-xs text-leaf">EXPAND ▾</span>
             </summary>
             <div className="border-t border-line p-5">
-              <LinkedInSniper liveBars={sniperBars} directBuyers={directBuyers} />
+              <LinkedInSniper liveBars={sniperBars} directBuyers={directBuyers} adminKey={key2} />
             </div>
           </details>
 
