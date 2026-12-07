@@ -7,6 +7,7 @@ import { events, licenses, subscribers } from "@/db/schema";
 import { buildBeverageDossier, parseEventMeta } from "@/lib/beverage-intel";
 import { dedupeKey, isJunkEntity, matchesIntent, scoreFiling } from "@/lib/lead-score";
 import { verifyScopedToken } from "@/lib/unsubscribe";
+import { siteUrl } from "@/lib/site";
 import { and, desc, eq, gt, inArray, isNull, notLike, or, sql } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
@@ -34,15 +35,22 @@ export async function GET(req: Request) {
     return Response.json({ ok: false, error: "not_found" }, { status: 404 });
   }
 
+  const isSample = url.searchParams.get("sample") === "1";
   const trialLive =
     sub.status === "trial" &&
     Boolean(sub.trialEndsAt) &&
     new Date(sub.trialEndsAt!).getTime() > Date.now();
-  if (sub.status !== "active" && !trialLive) {
-    return Response.json(
-      { ok: false, error: "subscription_inactive" },
-      { status: 403 }
-    );
+
+  // REVENUE GATE: Only paid `active` subscribers download the full 2,000-row 30-day CRM CSV!
+  // When a trial/expired user clicks any "Download CSV" link in their email or dashboard,
+  // route them to the high-converting 1-click `/unlock-csv` Dodo checkout closer (unless `?sample=1` 5-row preview).
+  if (sub.status !== "active") {
+    if (!isSample || !trialLive) {
+      return Response.redirect(
+        `${siteUrl()}/unlock-csv?email=${encodeURIComponent(email)}&token=${encodeURIComponent(token)}`,
+        302
+      );
+    }
   }
 
   const stateList = sub.states
@@ -140,9 +148,10 @@ export async function GET(req: Request) {
     const prev = bestByKey.get(k);
     if (!prev || scoreVal > prev.scoreVal) bestByKey.set(k, { e, scoreVal });
   }
-  const filtered = [...bestByKey.values()]
+  const allFiltered = [...bestByKey.values()]
     .sort((a, b) => b.scoreVal - a.scoreVal)
     .map((x) => x.e);
+  const filtered = sub.status === "active" ? allFiltered : allFiltered.slice(0, 5);
 
   const header = [
     "signal",

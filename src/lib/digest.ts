@@ -1,7 +1,7 @@
 // Shared digest, briefing, and monthly recap runner.
 import { db, pool } from "@/db";
-import { and, desc, eq, gt, ilike, inArray, isNull, lt, notLike, or, sql } from "drizzle-orm";
-import { events, licenses, subscribers, type FilingEvent } from "@/db/schema";
+import { and, desc, eq, gt, ilike, inArray, isNull, lt, notIlike, notLike, or, sql } from "drizzle-orm";
+import { emailLog, events, licenses, subscribers, type FilingEvent } from "@/db/schema";
 import {
   sendBriefing,
   sendDigest,
@@ -356,8 +356,8 @@ export async function runDigest(): Promise<{
   return { ok: true, sent, skipped: reports.length - sent, reports };
 }
 
-// Weekly territory briefing — Mondays only. Queries per subscriber state set so
-// big states never crowd out smaller territories inside a global LIMIT.
+// Weekly territory briefing — Mondays only, strictly deduped per subscriber (once per 6 days)
+// and sent ONLY to paid `active` subscribers so trial users stay focused on upgrading!
 export async function runBriefings(): Promise<{
   ok: boolean;
   sent: number;
@@ -366,24 +366,26 @@ export async function runBriefings(): Promise<{
   const subs = await db
     .select()
     .from(subscribers)
-    .where(
-      and(
-        or(
-          eq(subscribers.status, "active"),
-          and(
-            eq(subscribers.status, "trial"),
-            gt(subscribers.trialEndsAt, new Date())
-          )
-        ),
-        eq(subscribers.emailOptOut, false)
-      )
-    )
+    .where(and(eq(subscribers.status, "active"), eq(subscribers.emailOptOut, false)))
     .limit(500);
 
   const weekAgo = new Date(Date.now() - 7 * 86_400_000);
   const reports: { subscriber: string; status: string }[] = [];
 
   for (const sub of subs) {
+    const already = await db
+      .select({ id: emailLog.id })
+      .from(emailLog)
+      .where(
+        and(
+          eq(emailLog.toEmail, sub.email),
+          sql`${emailLog.subject} LIKE 'Your territory briefing%'`,
+          sql`${emailLog.createdAt} > now() - interval '6 days'`
+        )
+      )
+      .limit(1);
+    if (already.length > 0) continue;
+
     const stateList = sub.states
       .split(",")
       .map((s) => s.trim().toUpperCase())
@@ -396,7 +398,10 @@ export async function runBriefings(): Promise<{
       .where(
         and(
           inArray(events.state, stateList),
+          inArray(events.eventType, ["NEW_PENDING", "NEW_LICENSE"]),
           gt(events.occurredAt, weekAgo),
+          sql`${events.occurredAt} <= now() + interval '1 day'`,
+          or(isNull(events.typeName), notIlike(events.typeName, "%temporary%")),
           or(isNull(events.licenseKey), notLike(events.licenseKey, "TTB-%"))
         )
       )
@@ -454,7 +459,7 @@ export async function runBriefings(): Promise<{
   return { ok: true, sent, reports };
 }
 
-// Monthly value recap — queries per subscriber state list cleanly.
+// Monthly value recap — strictly deduped per subscriber (once per 25 days) and sent ONLY to `active` paid subscribers.
 export async function runMonthlyRecaps(): Promise<{
   ok: boolean;
   sent: number;
@@ -463,24 +468,26 @@ export async function runMonthlyRecaps(): Promise<{
   const subs = await db
     .select()
     .from(subscribers)
-    .where(
-      and(
-        or(
-          eq(subscribers.status, "active"),
-          and(
-            eq(subscribers.status, "trial"),
-            gt(subscribers.trialEndsAt, new Date())
-          )
-        ),
-        eq(subscribers.emailOptOut, false)
-      )
-    )
+    .where(and(eq(subscribers.status, "active"), eq(subscribers.emailOptOut, false)))
     .limit(500);
 
   const monthAgo = new Date(Date.now() - 30 * 86_400_000);
   const reports: { subscriber: string; status: string }[] = [];
 
   for (const sub of subs) {
+    const already = await db
+      .select({ id: emailLog.id })
+      .from(emailLog)
+      .where(
+        and(
+          eq(emailLog.toEmail, sub.email),
+          sql`${emailLog.subject} LIKE 'Monthly value recap%'`,
+          sql`${emailLog.createdAt} > now() - interval '25 days'`
+        )
+      )
+      .limit(1);
+    if (already.length > 0) continue;
+
     const stateList = sub.states
       .split(",")
       .map((s) => s.trim().toUpperCase())
@@ -493,7 +500,10 @@ export async function runMonthlyRecaps(): Promise<{
       .where(
         and(
           inArray(events.state, stateList),
+          inArray(events.eventType, ["NEW_PENDING", "NEW_LICENSE"]),
           gt(events.occurredAt, monthAgo),
+          sql`${events.occurredAt} <= now() + interval '1 day'`,
+          or(isNull(events.typeName), notIlike(events.typeName, "%temporary%")),
           or(isNull(events.licenseKey), notLike(events.licenseKey, "TTB-%"))
         )
       )

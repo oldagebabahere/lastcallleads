@@ -148,8 +148,12 @@ export function digestHtml(
     };
   });
   const rankedAll = [...scored].sort((a, b) => b.score.value - a.score.value);
-  // Cap email body to Top 15 priority cards so Gmail never clips >102KB and reps scan fast.
-  const ranked = rankedAll.slice(0, 15);
+  const isTrial = sub.status === "trial";
+  // REVENUE & FOMO GATE: Active paying subscribers get Top 15 full unlocked dossiers;
+  // Free trial users get Top 3 full unlocked morning leads (proving 100% daily freshness!)
+  // + a locked FOMO preview of today's remaining newly-filed bars with 1-click Dodo upgrade!
+  const ranked = rankedAll.slice(0, isTrial ? 3 : 15);
+  const lockedTeasers = isTrial ? rankedAll.slice(3, 8) : [];
   const top = ranked[0];
   const totalCount = Math.max(opts.total ?? 0, evts.length);
   const remainingCount = Math.max(0, totalCount - ranked.length);
@@ -291,26 +295,50 @@ export function digestHtml(
       })()
     : "";
 
-  const isTrial = sub.status === "trial";
+  const stateCount = sub.states.split(",").map((x) => x.trim()).filter(Boolean).length;
+  const preferSolo = stateCount <= 1 && sub.plan !== "pro";
+  const directUpgradeHref = checkoutUpgradeUrl(sub.email, preferSolo ? "solo" : "pro");
+  const upgradePriceLabel = preferSolo ? "$129/mo" : "$249/mo";
+
   const upgradeBanner = isTrial
     ? `<div style="margin:0 0 20px;padding:14px 16px;border:1px solid #e9a13b55;border-radius:10px;background:#1d120f;font-family:Arial,sans-serif;font-size:12px;line-height:1.7;color:#c9bfae">
-        <strong style="color:#e9a13b">7-Day Free Trial Active</strong> — getting full same-day alerts.
-        <a href="${checkoutUpgradeUrl(sub.email, sub.plan === "pro" ? "pro" : "solo")}" style="color:#e9a13b;font-weight:700;margin-left:6px">Lock in paid access →</a>
+        <strong style="color:#e9a13b">7-Day Free Trial Preview</strong> — showing your top <strong style="color:#fff">${ranked.length}</strong> unlocked filings${remainingCount > 0 ? ` (<strong style="color:#e9a13b">+${remainingCount} more</strong> new filings locked below)` : ""}.
+        <a href="${directUpgradeHref}" style="color:#e9a13b;font-weight:700;margin-left:6px">Unlock all ${totalCount} + 30-Day CSV (${upgradePriceLabel}) →</a>
       </div>`
     : "";
 
   const firstState = (sub.states.split(",")[0] ?? "TX").trim().toUpperCase();
   const mapRouteHref = `${siteUrl()}/map?state=${encodeURIComponent(firstState)}&email=${encodeURIComponent(sub.email)}&token=${encodeURIComponent(scopedToken(sub.email, "unlock"))}`;
+  const lockedRowsHtml =
+    isTrial && lockedTeasers.length > 0
+      ? lockedTeasers
+          .map(
+            ({ e, score }) =>
+              `<div style="padding:8px 0;border-bottom:1px solid #2a1a1f;text-align:left;font-family:monospace;font-size:11px;color:#c9bfae">
+                <span style="color:#77686a">████████████</span> · New <strong style="color:#f6eee1">${esc(e.typeName ?? "Liquor Application")}</strong> in <strong style="color:#e9a13b">${esc(e.city ?? e.state)}, ${esc(e.state)}</strong> &nbsp;<span style="background:#e9a13b22;color:#e9a13b;padding:1px 6px;border-radius:999px;font-size:10px">Score ${score.value} · LOCKED</span>
+              </div>`
+          )
+          .join("")
+      : "";
   const moreBanner =
     remainingCount > 0
-      ? `<div style="margin:22px 0 0;padding:16px;border:1px solid #3a222a;background:#180f12;border-radius:10px;text-align:center;font-family:monospace;font-size:11px;color:#c9bfae">
-          Showing top <strong style="color:#f6eee1">${ranked.length}</strong> priority accounts of <strong style="color:#e9a13b">${totalCount.toLocaleString()}</strong> new filings in your territories.
-          <div style="margin-top:10px">
-            <a href="${mapRouteHref}" style="background:#e9a13b;color:#140b0e;padding:7px 14px;border-radius:6px;text-decoration:none;font-weight:700;display:inline-block">OPEN ALL ${totalCount.toLocaleString()} ON TERRITORY MAP →</a>
-            &nbsp;&nbsp;
-            <a href="${exportUrl(sub.email)}" style="color:#e9a13b;text-decoration:none;font-weight:700">DOWNLOAD FULL CSV ↓</a>
-          </div>
-        </div>`
+      ? isTrial
+        ? `<div style="margin:22px 0 0;padding:18px;border:1px solid #e9a13b66;background:#221117;border-radius:12px;text-align:center;font-family:monospace;font-size:11px;color:#c9bfae">
+            <div style="color:#e9a13b;font-weight:700;letter-spacing:0.12em">🔒 +${remainingCount.toLocaleString()} MORE NEWLY FILED VENUES DETECTED TODAY</div>
+            ${lockedRowsHtml ? `<div style="margin:12px 0">${lockedRowsHtml}</div>` : ""}
+            <p style="margin:10px 0 14px;font-family:Arial,sans-serif;font-size:12px;color:#d6c7ba;line-height:1.6">Lock your territory seat (max 5/state) to unlock all <strong style="color:#fff">${totalCount.toLocaleString()}</strong> morning filings + instant <strong style="color:#fff">30-day 19-column CRM CSV download</strong>.</p>
+            <div>
+              <a href="${directUpgradeHref}" style="background:#e9a13b;color:#140b0e;padding:10px 18px;border-radius:7px;text-decoration:none;font-weight:700;display:inline-block">UNLOCK ALL ${totalCount.toLocaleString()} FILINGS + FULL CSV (${upgradePriceLabel.toUpperCase()}) →</a>
+            </div>
+          </div>`
+        : `<div style="margin:22px 0 0;padding:16px;border:1px solid #3a222a;background:#180f12;border-radius:10px;text-align:center;font-family:monospace;font-size:11px;color:#c9bfae">
+            Showing top <strong style="color:#f6eee1">${ranked.length}</strong> priority accounts of <strong style="color:#e9a13b">${totalCount.toLocaleString()}</strong> new filings in your territories.
+            <div style="margin-top:10px">
+              <a href="${mapRouteHref}" style="background:#e9a13b;color:#140b0e;padding:7px 14px;border-radius:6px;text-decoration:none;font-weight:700;display:inline-block">OPEN ALL ${totalCount.toLocaleString()} ON TERRITORY MAP →</a>
+              &nbsp;&nbsp;
+              <a href="${exportUrl(sub.email)}" style="color:#e9a13b;text-decoration:none;font-weight:700">DOWNLOAD FULL CSV ↓</a>
+            </div>
+          </div>`
       : "";
 
   return `<!doctype html><html><body style="margin:0;background:#0b0906;color:#f2ead9;font-family:Georgia,serif">
