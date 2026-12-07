@@ -19,6 +19,41 @@ export const dynamic = "force-dynamic";
 const BOT_UA_RE =
   /(bot|spider|crawl|headless|preview|safelinks|mimecast|barracuda|proofpoint|facebookexternalhit|twitterbot|slackbot|whatsapp|telegrambot|curl|wget|python)/i;
 
+export async function POST(req: Request) {
+  const ua = req.headers.get("user-agent") ?? "";
+  if (BOT_UA_RE.test(ua)) {
+    return Response.redirect(`${siteUrl()}/#pricing`, 303);
+  }
+  let rawState = "TX";
+  try {
+    const ct = req.headers.get("content-type") ?? "";
+    if (ct.includes("application/json")) {
+      const b = (await req.json()) as { state?: string };
+      rawState = (b.state ?? "TX").trim().toUpperCase();
+    } else {
+      const fd = await req.formData();
+      rawState = String(fd.get("state") ?? "TX").trim().toUpperCase();
+    }
+  } catch {
+    rawState = "TX";
+  }
+  const chosenState = LIVE_STATE_SET.has(rawState) ? rawState : "TX";
+
+  try {
+    const checkoutUrl = await createDodoCheckout({
+      plan: "pack",
+      states: chosenState,
+      returnUrl: `${siteUrl()}/welcome?session=ok&plan=pack&states=${encodeURIComponent(chosenState)}`,
+    });
+    await sendTelegramOwner(
+      `⚡💳 HUMAN CLICKED $49 ONE-TIME CSV CHECKOUT!\nTerritory: ${chosenState}\nSource: Website Buy Button (POST)`
+    ).catch(() => undefined);
+    return Response.redirect(checkoutUrl, 303);
+  } catch {
+    return Response.redirect(DODO_PACK_DIRECT_BUY_URL, 303);
+  }
+}
+
 export async function GET(req: Request) {
   const ua = req.headers.get("user-agent") ?? "";
   if (BOT_UA_RE.test(ua)) {
@@ -28,24 +63,11 @@ export async function GET(req: Request) {
   const email = (url.searchParams.get("email") ?? "").trim().toLowerCase();
   const token = url.searchParams.get("token") ?? "";
   const requestedPlan = (url.searchParams.get("plan") ?? "").toLowerCase();
-  const rawState = (url.searchParams.get("state") ?? "TX").trim().toUpperCase();
-  const chosenState = LIVE_STATE_SET.has(rawState) ? rawState : "TX";
 
-  // Public 1-Click $49 One-Time CSV Pack checkout (from Homepage or /datasets — zero login required!)
+  // Never create unauthenticated Dodo sessions or Telegram pings on anonymous GET
+  // (modern headless crawlers follow <a href> GET links every 10m; real website buttons use POST!).
   if (requestedPlan === "pack" && (!email || !token)) {
-    try {
-      const checkoutUrl = await createDodoCheckout({
-        plan: "pack",
-        states: chosenState,
-        returnUrl: `${siteUrl()}/welcome?session=ok&plan=pack&states=${encodeURIComponent(chosenState)}`,
-      });
-      await sendTelegramOwner(
-        `⚡💳 VISITOR OPENED $49 ONE-TIME CSV CHECKOUT!\nTerritory: ${chosenState}\nSource: Public Website / Data Packs`
-      ).catch(() => undefined);
-      return Response.redirect(checkoutUrl, 302);
-    } catch {
-      return Response.redirect(DODO_PACK_DIRECT_BUY_URL, 302);
-    }
+    return Response.redirect(`${siteUrl()}/datasets`, 302);
   }
 
   if (!email || !verifyScopedToken(email, token, "checkout")) {

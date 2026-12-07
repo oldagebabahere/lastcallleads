@@ -144,13 +144,15 @@ export default async function DatasetsPage() {
                 ["MO", "Missouri"],
                 ["CT", "Connecticut"],
               ].map(([code, label]) => (
-                <a
-                  key={code}
-                  href={`/api/checkout?plan=pack&state=${code}`}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber px-4 py-2.5 font-mono text-xs font-bold tracking-[0.08em] text-[#140b0e] transition hover:brightness-110"
-                >
-                  Buy {label} 30-Day CSV ($49) <ArrowRight className="h-3.5 w-3.5" />
-                </a>
+                <form key={code} action="/api/checkout" method="POST" className="inline">
+                  <input type="hidden" name="state" value={code} />
+                  <button
+                    type="submit"
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-amber px-4 py-2.5 font-mono text-xs font-bold tracking-[0.08em] text-[#140b0e] transition hover:brightness-110"
+                  >
+                    Buy {label} 30-Day CSV ($49) <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </form>
               ))}
             </div>
           </div>

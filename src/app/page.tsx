@@ -750,13 +750,15 @@ export default async function Home() {
           </div>
           <div className="mt-4 flex flex-wrap gap-2">
             {LIVE_MARKETS.map((m) => (
-              <a
-                key={m.code}
-                href={`/api/checkout?plan=pack&state=${encodeURIComponent(m.code)}`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber/45 bg-amber/10 px-3.5 py-2 font-mono text-[11px] font-bold text-amber transition hover:bg-amber hover:text-[#140b0e]"
-              >
-                {m.name} CSV — $49 →
-              </a>
+              <form key={m.code} action="/api/checkout" method="POST" className="inline">
+                <input type="hidden" name="state" value={m.code} />
+                <button
+                  type="submit"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber/45 bg-amber/10 px-3.5 py-2 font-mono text-[11px] font-bold text-amber transition hover:bg-amber hover:text-[#140b0e]"
+                >
+                  {m.name} CSV — $49 →
+                </button>
+              </form>
             ))}
           </div>
         </div>

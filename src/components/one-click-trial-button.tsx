@@ -22,7 +22,19 @@ export default function OneClickTrialButton({
   useEffect(() => {
     if (!token) return;
     if (typeof navigator !== "undefined" && navigator.webdriver) return;
-    const timer = window.setTimeout(() => {
+
+    let sent = false;
+    let readyAfterDwell = false;
+    let gestureDone = false;
+    let moveCount = 0;
+    let lastX = -1;
+    let lastY = -1;
+
+    const maybeFire = () => {
+      if (sent || !readyAfterDwell || !gestureDone) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      sent = true;
+      cleanup();
       void fetch("/api/unlock-ping", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -31,10 +43,54 @@ export default function OneClickTrialButton({
           state: stateCode,
           company: company ?? "",
           token,
+          humanGesture: true,
         }),
       }).catch(() => undefined);
-    }, 1500);
-    return () => window.clearTimeout(timer);
+    };
+
+    const onScroll = () => {
+      if (window.scrollY > 35) {
+        gestureDone = true;
+        maybeFire();
+      }
+    };
+    const onPointer = (e: MouseEvent | PointerEvent) => {
+      if (Math.abs(e.clientX - lastX) + Math.abs(e.clientY - lastY) > 18) {
+        lastX = e.clientX;
+        lastY = e.clientY;
+        moveCount++;
+        if (moveCount >= 3) {
+          gestureDone = true;
+          maybeFire();
+        }
+      }
+    };
+    const onTouchOrKey = () => {
+      gestureDone = true;
+      maybeFire();
+    };
+
+    const cleanup = () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("pointermove", onPointer);
+      window.removeEventListener("touchstart", onTouchOrKey);
+      window.removeEventListener("keydown", onTouchOrKey);
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pointermove", onPointer, { passive: true });
+    window.addEventListener("touchstart", onTouchOrKey, { passive: true });
+    window.addEventListener("keydown", onTouchOrKey, { passive: true });
+
+    const timer = window.setTimeout(() => {
+      readyAfterDwell = true;
+      maybeFire();
+    }, 2500);
+
+    return () => {
+      window.clearTimeout(timer);
+      cleanup();
+    };
   }, [email, stateCode, company, token]);
 
   async function activate(mode: "trial" | "pack" | "solo" = "trial") {

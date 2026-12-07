@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { ensureSchema } from "@/db/bootstrap";
-import { emailLog } from "@/db/schema";
+import { emailLog, outreachSent } from "@/db/schema";
 import { sendTelegramOwner } from "@/lib/notify";
 import { LIVE_STATE_SET, stateFullName } from "@/lib/states";
 import { verifyScopedToken } from "@/lib/unsubscribe";
@@ -22,7 +22,12 @@ export async function POST(req: Request) {
       state?: string;
       company?: string;
       token?: string;
+      humanGesture?: boolean;
     };
+
+    if (body.humanGesture !== true) {
+      return NextResponse.json({ ok: true, skipped: "no_gesture" });
+    }
 
     const email = (body.email ?? "").trim().toLowerCase();
     const rawState = (body.state ?? "TX").trim().toUpperCase();
@@ -35,6 +40,25 @@ export async function POST(req: Request) {
     }
 
     await ensureSchema();
+
+    // Enterprise mail firewalls (Microsoft 365 SafeLinks / Proofpoint / Mimecast) detonate
+    // links inside a cloud Chrome container 10-90 seconds after SMTP delivery before placing
+    // the message into the recipient's inbox. Ignore scans within 2 minutes of send!
+    const justSent = await db
+      .select({ id: outreachSent.id })
+      .from(outreachSent)
+      .where(
+        and(
+          eq(outreachSent.email, email),
+          sql`(${outreachSent.sentAt} > now() - interval '2 minutes' OR ${outreachSent.followupSentAt} > now() - interval '2 minutes')`
+        )
+      )
+      .limit(1)
+      .catch(() => []);
+
+    if (justSent.length > 0) {
+      return NextResponse.json({ ok: true, skipped: "gateway_detonation" });
+    }
     const stateName = stateFullName(state);
     const spySubject = `[AUTO-RECEIPT] Prospect opened unlock dossier (${state})`;
 
@@ -69,7 +93,7 @@ export async function POST(req: Request) {
           company ? `🏢 Company: ${company}` : "",
           `📧 Email: ${email}`,
           `📍 Territory: ${stateName} (${state})`,
-          `Verified real browser session (1.5s dwell) — viewing 3 unlocked ${stateName} bar addresses right now!`,
+          `Verified physical scroll/cursor interaction — reading 3 unlocked ${stateName} bar addresses right now!`,
         ]
           .filter(Boolean)
           .join("\n")
