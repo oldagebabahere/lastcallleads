@@ -295,8 +295,8 @@ export async function runAutoOutreach(
   await ensureSchema();
 
   const dailyCap = Math.min(
-    Math.max(opts.limit ?? (Number(process.env.OUTREACH_DAILY_LIMIT ?? 16) || 16), 1),
-    35
+    Math.max(opts.limit ?? (Number(process.env.OUTREACH_DAILY_LIMIT ?? 24) || 24), 1),
+    38
   );
   const perAccountCap = Math.min(
     Math.max(Number(process.env.OUTREACH_PER_ACCOUNT_CAP ?? 15) || 15, 3),
@@ -337,8 +337,8 @@ export async function runAutoOutreach(
   // If Google Apps Script calls /api/cron/outreach every 2h, exit in 5ms (0 scrapes, 0 CPU)
   // once today's total sends reach globalMaxToday (default 20/day across all 5 accounts).
   const globalMaxToday = Math.min(
-    Math.max(Number(process.env.OUTREACH_GLOBAL_DAILY_MAX ?? 20) || 20, dailyCap),
-    45
+    Math.max(Number(process.env.OUTREACH_GLOBAL_DAILY_MAX ?? 32) || 32, dailyCap),
+    48
   );
   const sentTodayAlready = [...accountUsage.values()].reduce((a, b) => a + b, 0);
   if (!opts.dryRun && !opts.force && sentTodayAlready >= globalMaxToday) {
@@ -568,22 +568,15 @@ export async function runAutoOutreach(
     };
   }
 
-  const TARGET_CATEGORIES = [
-    "distributor",
-    "brewery",
-    "equipment",
-    "beverage",
-    "insurance",
-    "attorney",
-  ];
-  const candidateLimit = Math.min(20, Math.max(12, freshBudget * 2));
+  // 100% PURE BEVERAGE & BAR-SUPPLIER TARGETING ONLY:
+  // State-licensed wine/spirits/beer distributors, distributing craft breweries,
+  // and commercial bar/draft/kitchen/POS equipment wholesalers. Zero random lawyers or consumer offices!
+  const TARGET_CATEGORIES = ["distributor", "equipment", "brewery"];
+  const candidateLimit = Math.min(44, Math.max(20, freshBudget * 3));
   const rotationSalt = `${new Date().toISOString().slice(0, 10)}-${new Date().getUTCHours()}`;
 
-  // Balanced multi-vertical round-robin: pick top prospects evenly across ALL high-ticket B2B
-  // buyer verticals (Distributors, Commercial Liquor Insurance, Equipment/POS, Hospitality Attorneys,
-  // and Production Breweries) so breweries NEVER starve out the 1,900+ Insurance & Legal firms!
   const loadCandidates = async () => {
-    const perCat = Math.max(5, Math.ceil((candidateLimit * 2) / TARGET_CATEGORIES.length));
+    const perCat = Math.max(10, Math.ceil((candidateLimit * 2) / TARGET_CATEGORIES.length));
     const catSql = sql.join(
       TARGET_CATEGORIES.map((c) => sql`${c}`),
       sql`, `
@@ -611,15 +604,14 @@ export async function runAutoOutreach(
           )
       ) ranked
       WHERE rn <= ${perCat}
-      ORDER BY rn ASC,
+      ORDER BY
         CASE category
           WHEN 'distributor' THEN 1
-          WHEN 'insurance' THEN 2
-          WHEN 'equipment' THEN 3
-          WHEN 'attorney' THEN 4
-          WHEN 'brewery' THEN 5
-          ELSE 6
-        END ASC
+          WHEN 'equipment' THEN 2
+          WHEN 'brewery' THEN 3
+          ELSE 4
+        END ASC,
+        rn ASC
       LIMIT ${candidateLimit * 2}
     `);
 
@@ -631,19 +623,19 @@ export async function runAutoOutreach(
 
   let candidates = await loadCandidates();
 
-  // Auto-harvest Official Distributors + Commercial Equipment/POS + Insurance ONLY when pool is low
+  // Auto-harvest Official Beverage Distributors + Commercial Bar Equipment when pool is low
   const distCount = candidates.filter((c) => c.category === "distributor").length;
 
-  if (distCount < 2 && candidates.length < 12) {
+  if (distCount < 5) {
     await Promise.race([
-      harvestDistributors(state, 25).catch(() => undefined),
-      new Promise((r) => setTimeout(r, 5_000)),
+      harvestDistributors(state, 50).catch(() => undefined),
+      new Promise((r) => setTimeout(r, 6_500)),
     ]);
     candidates = await loadCandidates();
   }
-  if (candidates.length < 8) {
+  if (candidates.length < 12) {
     await Promise.race([
-      harvestProspects(state, ["equipment", "insurance"]).catch(() => undefined),
+      harvestProspects(state, ["equipment", "brewery"]).catch(() => undefined),
       new Promise((r) => setTimeout(r, 6_000)),
     ]);
     candidates = await loadCandidates();
@@ -780,12 +772,9 @@ export async function runAutoOutreach(
     const subject = subjectPool[(qi + new Date().getUTCHours()) % subjectPool.length];
 
     const targetUnlockUrl = `${base}/unlock?e=${encodeURIComponent(target.email)}&s=${encodeURIComponent(state)}&c=${encodeURIComponent(target.company)}&t=${encodeURIComponent(scopedToken(target.email, "unlock"))}`;
-    // 50/50 split on Touch #1: half pure reply-bait, half direct 1-click unlocked dossier
-    // (gives instant Telegram buyer-click alerts on Day 1 while maintaining strong reply velocity!)
-    const ctaLine =
-      qi % 2 === 0
-        ? `I unlocked the street addresses and LLC names for 3 new ${fullState} venues free for your team here (no login needed):\n${targetUnlockUrl}`
-        : `Want me to send over the street addresses and LLC names for these 3? Just reply "yes" and I'll send them right over — or check ${domainPlain} anytime.`;
+    // Give 100% of beverage suppliers their 1-click unlocked 3-bar dossier on Touch #1
+    // PLUS a zero-friction reply option so both clickers and repliers convert immediately!
+    const ctaLine = `I unlocked the street addresses and LLC names for 3 newly filed ${fullState} venues free for your team here (no login or card needed):\n${targetUnlockUrl}\n\n(Or if your reps only cover one specific metro in ${fullState}, just reply with the city name and I'll pull 3 fresh filings there for ${domainPlain}.)`;
 
     const text = [
       `Hi ${target.company} team,`,

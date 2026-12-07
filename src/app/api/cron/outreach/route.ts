@@ -1,7 +1,9 @@
-// Autonomous daily B2B outreach trigger (can be called manually from Dashboard
-// or automatically when AUTO_OUTREACH_ENABLED=true in /api/cron/daily).
+// Dedicated daily 14:00 UTC (9:00 AM EST / 8:00 AM CST) Autonomous Beverage Outreach Cron.
+// Runs in its own clean 60-second Vercel execution window at peak US distributor inbox hours
+// so feed ingestion never starves daily B2B customer acquisition!
 import { cronAuthorized } from "@/lib/auth";
 import { runAutoOutreach } from "@/lib/auto-outreach";
+import { sendTelegramOwner } from "@/lib/notify";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -20,9 +22,28 @@ export async function GET(req: Request) {
     });
   }
   const state = url.searchParams.get("state") ?? undefined;
-  const limit = Number(url.searchParams.get("limit") ?? 10) || 10;
+  const limit = Number(url.searchParams.get("limit") ?? 24) || 24;
   const dryRun = url.searchParams.get("dry") === "1";
 
   const report = await runAutoOutreach({ state, limit, dryRun });
+
+  if (!dryRun && (report.sent > 0 || report.followupsSent > 0)) {
+    await sendTelegramOwner(
+      [
+        `🥃 Beverage Outreach Autopilot (${report.stateName})`,
+        `Fresh beverage suppliers emailed: ${report.sent}`,
+        `Day-3 / Day-7 follow-ups sent: ${report.followupsSent}`,
+        report.inboxSync?.autoClosed
+          ? `🤖 Hot replies auto-closed into trials: ${report.inboxSync.autoClosed}`
+          : "",
+        report.inboxSync?.bouncesStopped
+          ? `🛡️ Dead bounces suppressed: ${report.inboxSync.bouncesStopped}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join("\n")
+    ).catch(() => undefined);
+  }
+
   return Response.json({ ranAt: new Date().toISOString(), ...report });
 }

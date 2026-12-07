@@ -128,18 +128,24 @@ export async function runTrialTips(): Promise<{ sent: number; skipped: number }>
       try {
         const unsubscribe = unsubscribeUrls(s.email);
         const primarySt = (s.states.split(",")[0] ?? "TX").trim().toUpperCase();
+        const stateCount = s.states.split(",").map((x) => x.trim()).filter(Boolean).length;
+        const preferSolo = stateCount <= 1 && s.plan !== "pro";
         const mapHref = `${siteUrl()}/map?state=${encodeURIComponent(primarySt)}&email=${encodeURIComponent(s.email)}&token=${encodeURIComponent(scopedToken(s.email, "unlock"))}`;
         const proHref = checkoutUpgradeUrl(s.email, "pro");
         const soloHref = checkoutUpgradeUrl(s.email, "solo");
         const ctaHref =
           nextTip.minDay === 5
-            ? proHref
+            ? preferSolo
+              ? soloHref
+              : proHref
             : nextTip.minDay === 3
               ? prefsUrl(s.email)
               : mapHref;
         const ctaLabel =
           nextTip.minDay === 5
-            ? "LOCK IN PRO SEAT ($249/MO · 3 STATES) →"
+            ? preferSolo
+              ? `LOCK IN MY ${stateFullName(primarySt).toUpperCase()} SEAT ($129/MO · ~$4/DAY) →`
+              : "LOCK IN PRO SEAT ($249/MO · 3 STATES) →"
             : nextTip.minDay === 3
               ? "SET MY ZIP CODES & SLACK ALERTS →"
               : "OPEN MY UNLOCKED TERRITORY MAP →";
@@ -175,9 +181,9 @@ export async function runTrialTips(): Promise<{ sent: number; skipped: number }>
               </p>
               <div style="margin:20px 0;padding:14px 16px;border:1px solid #3a222a;border-radius:10px;background:#190e12;font-family:monospace;font-size:11px;color:#c9bfae;line-height:1.7">
                 Ready to lock in your territory?
-                <a href="${proHref}" style="color:#e9a13b;font-weight:700;margin-left:6px">Pro 3-State ($249/mo) →</a>
+                <a href="${soloHref}" style="color:#e9a13b;font-weight:700;margin-left:6px">Solo 1-State ($129/mo) →</a>
                 &nbsp;·&nbsp;
-                <a href="${soloHref}" style="color:#c9bfae">Solo 1-State ($129/mo)</a>
+                <a href="${proHref}" style="color:#c9bfae">Pro 3-State ($249/mo)</a>
                 &nbsp;·&nbsp;
                 <a href="${exportUrl(s.email)}" style="color:#c9bfae">Download CSV ↓</a>
               </div>

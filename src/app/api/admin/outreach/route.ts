@@ -31,7 +31,7 @@ type OutLead = RawLead & {
   aiSource: "ai" | "template";
 };
 
-const BUYER_CATEGORIES = ["insurance", "distributor", "beverage", "attorney"] as const;
+const BUYER_CATEGORIES = ["distributor", "brewery", "equipment"] as const;
 
 function domainEmail(site: string | null): string | null {
   if (!site) return null;

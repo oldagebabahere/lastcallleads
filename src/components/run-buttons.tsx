@@ -58,7 +58,12 @@ export default function RunButtons({ adminKey }: { adminKey: string }) {
       }
 
       setStatus({ ok: Boolean(data.ok), title: label, summary });
-      if (payload.action === "sync_all" || payload.action === "maintenance" || payload.action === "digest") {
+      if (
+        payload.action === "sync_all" ||
+        payload.action === "maintenance" ||
+        payload.action === "digest" ||
+        payload.action === "outreach"
+      ) {
         window.setTimeout(() => window.location.reload(), 2400);
       }
     } catch (err) {
@@ -83,10 +88,12 @@ export default function RunButtons({ adminKey }: { adminKey: string }) {
           onClick={() => run("Sync All 9 States", { action: "sync_all" })}
         />
         <ActionBtn
-          label="Send 3 Outreach"
+          label="Send Beverage Outreach"
           busy={busy}
           icon={<Sparkles className="h-3.5 w-3.5" />}
-          onClick={() => run("Send 3 Outreach", { action: "outreach", dryRun: false, limit: 3 })}
+          onClick={() =>
+            run("Send Beverage Outreach", { action: "outreach", dryRun: false, limit: 8 })
+          }
         />
         <ActionBtn
           label="Send Digests"

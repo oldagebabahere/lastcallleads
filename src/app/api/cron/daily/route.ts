@@ -11,12 +11,11 @@ import {
   runAllSources,
 } from "@/lib/ingest-aggregator";
 import { sweepStale } from "@/lib/pourwatch";
-import { runDigest } from "@/lib/digest";
+import { runBriefings, runDigest, runMonthlyRecaps } from "@/lib/digest";
 import { runReceiptsIngest } from "@/lib/ingest-receipts";
-import { buildSocialPost, runAnnualUpsells, runTrialTips } from "@/lib/owner-tasks";
-import { runAutoOutreach } from "@/lib/auto-outreach";
+import { runMaintenance } from "@/lib/maintenance";
+import { buildSocialPost, runAnnualUpsells, runDbBackup, runTrialTips } from "@/lib/owner-tasks";
 import { harvestProspects, todaysState } from "@/lib/prospects";
-import { isAutoOutreachActive } from "@/lib/mailer";
 import { sendTelegramOwner } from "@/lib/notify";
 
 export const dynamic = "force-dynamic";
@@ -91,35 +90,28 @@ export async function GET(req: Request) {
       ? await reprobeAndHealPaused(false).catch(() => [])
       : [];
 
-  // 5.5) Zero-touch prospect pipeline growth: rotate across ALL 9 live states & ALL high-value
-  //      buyer verticals (distributors, commercial equipment/POS, liquor insurance, production breweries).
-  if (Date.now() - started < 40_000) {
+  // 5.5) Zero-touch pure beverage prospect pipeline growth across all 9 live states:
+  //      only distributors, commercial bar/kitchen equipment wholesalers, and distributing breweries!
+  if (Date.now() - started < 44_000) {
     const harvestSt = todaysState();
-    const catCycle = ["distributor", "equipment", "insurance", "brewery"] as const;
+    const catCycle = ["distributor", "equipment", "brewery"] as const;
     const harvestCat = catCycle[dow % catCycle.length];
     await Promise.race([
       harvestProspects(harvestSt, [harvestCat]).catch(() => undefined),
-      new Promise((r) => setTimeout(r, 10_000)),
+      new Promise((r) => setTimeout(r, 11_000)),
     ]);
   }
 
-  // 6) Autonomous zero-mazdoori B2B outreach (auto-on once OUTREACH_SMTP_ACCOUNTS or AUTO_OUTREACH_ENABLED=true is set).
-  let autoOutreach: Awaited<ReturnType<typeof runAutoOutreach>> | null = null;
-  if (isAutoOutreachActive() && Date.now() - started < 48_000) {
-    autoOutreach = await runAutoOutreach({
-      limit: 16,
-    }).catch((e) => ({
-      ok: false,
-      state: "ERR",
-      stateName: "Error",
-      attempted: 0,
-      sent: 0,
-      followupsSent: 0,
-      dryRun: 0,
-      skipped: 0,
-      accountsAvailable: 0,
-      reason: String(e).slice(0, 120),
-    }));
+  // 6) Monday housekeeping (briefings, DB pruning & CSV backup; outreach runs daily at 14:00 UTC in /api/cron/outreach!).
+  if (dow === 1 && Date.now() - started < 52_000) {
+    await runBriefings().catch(() => undefined);
+    await runMaintenance().catch(() => undefined);
+    if (new Date().getUTCDate() <= 7) {
+      await runMonthlyRecaps().catch(() => undefined);
+    }
+    if (Date.now() - started < 55_000) {
+      await runDbBackup().catch(() => undefined);
+    }
   }
 
   const okFeeds = ingest.results.filter((r) => r.ok).length;
@@ -135,9 +127,7 @@ export async function GET(req: Request) {
       `🍸 Last Call Leads — Daily Autopilot Report`,
       `Feeds: ${okFeeds}/${ALL_STATE_SOURCES.length} OK (${failedFeeds} failed, ${healed.length} self-healed)${failedLabelNote}`,
       `Digests sent: ${digest.sent ?? 0}`,
-      autoOutreach
-        ? `Outreach (${autoOutreach.stateName}): ${autoOutreach.sent} fresh + ${autoOutreach.followupsSent} follow-ups${autoOutreach.inboxSync?.bouncesStopped ? ` (${autoOutreach.inboxSync.bouncesStopped} dead bounce(s) blocked)` : ""}`
-        : `Outreach: add OUTREACH_SMTP_ACCOUNTS in Vercel to auto-start`,
+      `Beverage Outreach: scheduled for 14:00 UTC (9:00 AM EST inbox window)`,
       `Elapsed: ${Math.round((Date.now() - started) / 1000)}s`,
     ].join("\n")
   ).catch(() => undefined);
@@ -164,6 +154,5 @@ export async function GET(req: Request) {
     trialTips,
     annualUpsells,
     ...(socialPost ? { socialPost } : {}),
-    ...(autoOutreach ? { autoOutreach } : {}),
   });
 }

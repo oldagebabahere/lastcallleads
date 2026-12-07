@@ -14,12 +14,9 @@ import { LIVE_STATE_CODES, stateFullName } from "@/lib/states";
 import { harvestDistributors } from "@/lib/distributors";
 
 export const PROSPECT_CATEGORIES = [
-  { id: "distributor", label: "Beverage & food distributors", tag: '["wholesale"~"beverages|alcohol|wine|beer|food"]' },
-  { id: "brewery", label: "Craft breweries, wineries & distilleries", tag: '["craft"~"brewery|winery|distillery"]' },
-  { id: "equipment", label: "Commercial bar, kitchen & POS suppliers", tag: '["wholesale"~"restaurant|kitchen|food|beverage|hotel"]' },
-  { id: "beverage", label: "Independent wine & spirits shops", tag: '["shop"~"wine|alcohol|beverages"]' },
-  { id: "insurance", label: "Commercial liquor insurance", tag: '["office"="insurance"]' },
-  { id: "attorney", label: "Hospitality & business attorneys", tag: '["office"="lawyer"]' },
+  { id: "distributor", label: "Beverage, wine, spirits & beer distributors", tag: '["wholesale"~"beverages|alcohol|wine|beer|drinks|liquor"]' },
+  { id: "brewery", label: "Craft breweries & beverage producers", tag: '["craft"~"brewery|distillery"]' },
+  { id: "equipment", label: "Commercial bar, draft, kitchen & POS suppliers", tag: '["wholesale"~"restaurant|kitchen|food|beverage|hotel"]' },
 ] as const;
 
 // Strict B2B quality filter — blocks consumer car/home/crop/title insurance chains,
@@ -101,7 +98,11 @@ export function isJunkProspect(
   ) {
     return true;
   }
-  if (cat === "bar") return true;
+  // 100% Pure Beverage & Hospitality Supplier Lock: never harvest, export, or email
+  // generic OpenStreetMap lawyers, storefront insurance agents, or retail consumer shops/bars!
+  if (cat === "attorney" || cat === "insurance" || cat === "beverage" || cat === "bar") {
+    return true;
+  }
   return false;
 }
 

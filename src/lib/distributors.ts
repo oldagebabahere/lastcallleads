@@ -12,7 +12,7 @@
 // (plus optional Brave Search API if BRAVE_API_KEY is ever set), then verifies beverage
 // relevance before any outreach email is ever sent.
 import dns from "node:dns/promises";
-import { and, eq, ilike, inArray, or } from "drizzle-orm";
+import { and, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { ensureSchema } from "@/db/bootstrap";
 import { licenses, prospects } from "@/db/schema";
@@ -49,8 +49,11 @@ const STRICT_BEV_HTML_RE =
   /\b(wholesale|distribut(?:or|ion|ing)|beverage|wine\s*&\s*spirits|spirits|liquor|craft\s+beer|brewing|importer|on-?premise|off-?premise|hospitality|portfolio|retailers|accounts)\b/i;
 
 function candidateDomainsForCompany(rawName: string): string[] {
-  // Prefer DBA name if "LEGAL LLC DBA TRADE NAME"
-  const dbaPart = rawName.split(/\bdba\b/i).pop() ?? rawName;
+  // Prefer DBA name if "LEGAL LLC DBA TRADE NAME", then strip trailing "OF TEXAS / OF NORTH TEXAS" suffixes
+  const dbaPart = (rawName.split(/\bdba\b/i).pop() ?? rawName).replace(
+    /\s+\b(of|in)\s+(texas|new\s+york|california|colorado|connecticut|washington|oregon|missouri|illinois|chicago|north\s+texas|south\s+texas|central\s+texas|west\s+texas|east\s+texas|austin|houston|dallas|san\s+antonio|america|north\s+america|usa|ny|tx|ca|co|ct|wa|or|mo|il)\b.*$/i,
+    ""
+  );
   const cleanWords = dbaPart
     .toLowerCase()
     .replace(/&/g, " ")
@@ -60,16 +63,25 @@ function candidateDomainsForCompany(rawName: string): string[] {
 
   if (cleanWords.length === 0) return [];
   const joined = cleanWords.join("");
+  const firstThree = cleanWords.slice(0, 3).join("");
   const firstTwo = cleanWords.slice(0, 2).join("");
 
   const out: string[] = [];
-  if (joined.length >= 6 && joined.length <= 28) out.push(`${joined}.com`);
-  if (firstTwo.length >= 6 && firstTwo !== joined && firstTwo.length <= 24) {
+  if (joined.length >= 6 && joined.length <= 30) out.push(`${joined}.com`);
+  if (firstThree.length >= 6 && firstThree !== joined && firstThree.length <= 26) {
+    out.push(`${firstThree}.com`);
+  }
+  if (
+    firstTwo.length >= 6 &&
+    firstTwo !== joined &&
+    firstTwo !== firstThree &&
+    firstTwo.length <= 24
+  ) {
     out.push(`${firstTwo}.com`);
   }
   return Array.from(new Set(out))
     .filter((d) => !GENERIC_SINGLE_DOMAINS.has(d))
-    .slice(0, 2);
+    .slice(0, 3);
 }
 
 export async function verifyDistributorHomepage(websiteUrl: string): Promise<boolean> {
@@ -159,7 +171,7 @@ async function pullOfficialStateDistributors(state: string): Promise<RawDist[]> 
     const q = new URLSearchParams({
       $where: "primary_status='Active' AND license_type in('W','X','LX','BB','BC')",
       $order: "status_change_date DESC",
-      $limit: "350",
+      $limit: "1200",
     });
     const rows = await fetchSocrataRows(`https://data.texas.gov/resource/7hf9-qc9f.json?${q}`);
     for (const r of rows) {
@@ -179,7 +191,7 @@ async function pullOfficialStateDistributors(state: string): Promise<RawDist[]> 
     const q = new URLSearchParams({
       $where:
         "upper(description) like '%WHOLESAL%' OR upper(description) like '%IMPORTER%'",
-      $limit: "350",
+      $limit: "1200",
     });
     const rows = await fetchSocrataRows(`https://data.ny.gov/resource/9s3h-dpkz.json?${q}`);
     for (const r of rows) {
@@ -199,7 +211,7 @@ async function pullOfficialStateDistributors(state: string): Promise<RawDist[]> 
     const q = new URLSearchParams({
       $where:
         "upper(license_type) like '%WHOLESAL%' OR upper(license_type) like '%IMPORTER%'",
-      $limit: "300",
+      $limit: "900",
     });
     const rows = await fetchSocrataRows(`https://data.colorado.gov/resource/ier5-5ms2.json?${q}`);
     for (const r of rows) {
@@ -218,7 +230,7 @@ async function pullOfficialStateDistributors(state: string): Promise<RawDist[]> 
   } else if (st === "CT") {
     const q = new URLSearchParams({
       $where: "upper(credential) like '%WHOLESAL%' OR credential like 'LIW.%'",
-      $limit: "250",
+      $limit: "600",
     });
     const rows = await fetchSocrataRows(`https://data.ct.gov/resource/ngch-56tr.json?${q}`);
     for (const r of rows) {
@@ -236,9 +248,9 @@ async function pullOfficialStateDistributors(state: string): Promise<RawDist[]> 
     }
   }
 
-  // Universal fallback / supplement for CA, WA, OR, MO, IL (and any state):
+  // Universal supplement for CA, WA, OR, MO, IL (and all states):
   // Pull licensed wholesalers, distributors & importers already in our live `licenses` table!
-  if (out.length < 40) {
+  if (out.length < 250) {
     const dbRows = await db
       .select({
         key: licenses.licenseKey,
@@ -256,11 +268,13 @@ async function pullOfficialStateDistributors(state: string): Promise<RawDist[]> 
             ilike(licenses.typeName, "%wholesal%"),
             ilike(licenses.typeName, "%distribut%"),
             ilike(licenses.typeName, "%importer%"),
-            inArray(licenses.licenseType, ["17", "18", "W", "X", "LX", "BB", "BC"])
+            ilike(licenses.typeName, "%rectifier%"),
+            inArray(licenses.licenseType, ["09", "12", "13", "17", "18", "W", "X", "LX", "BB", "BC"])
           )
         )
       )
-      .limit(350);
+      .orderBy(sql`random()`)
+      .limit(900);
 
     for (const r of dbRows) {
       const name = (r.trade ?? r.owner ?? "").trim();
@@ -305,25 +319,30 @@ export async function harvestDistributors(
     );
 
     const raw = await pullOfficialStateDistributors(st);
-    const fresh = raw
-      .filter((d) => !existing.has(`govdist/${d.id}`))
-      .slice(0, Math.min(120, Math.max(10, maxLookups)));
+    const unseen = raw.filter((d) => !existing.has(`govdist/${d.id}`));
+    // Shuffle unseen rows so runs never stall on the first 50 unresolvable LLC names!
+    for (let i = unseen.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = unseen[i];
+      unseen[i] = unseen[j];
+      unseen[j] = tmp;
+    }
+    const fresh = unseen.slice(0, Math.min(120, Math.max(10, maxLookups)));
 
     if (!fresh.length) {
       return { ok: true, looked: 0, found: 0, added: 0 };
     }
 
-    // Fast parallel DNS MX domain resolution (10 concurrent, ~3 seconds for 60 companies!)
-    const resolvedSites = await mapLimit(fresh, 10, (d) => resolveVerifiedDomainByDns(d.name));
+    // Fast parallel DNS MX + HTTP beverage homepage verification (12 concurrent)
+    const resolvedSites = await mapLimit(fresh, 12, (d) => resolveVerifiedDomainByDns(d.name));
 
     let found = 0;
     const toInsert = [];
     for (let i = 0; i < fresh.length; i++) {
       const d = fresh[i];
       const website = resolvedSites[i];
-      if (website) found++;
-      // Store distributors with a verified DNS domain OR a direct phone number
-      if (!website && !d.phone) continue;
+      if (!website) continue; // Only insert distributors with a 100% HTTP-verified beverage website!
+      found++;
       toInsert.push({
         category: "distributor",
         osmKey: `govdist/${d.id}`,

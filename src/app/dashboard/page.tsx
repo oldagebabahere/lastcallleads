@@ -29,9 +29,7 @@ import { hoursAgoMs } from "@/lib/queries";
 import { LIVE_STATE_CODES, stateFullName } from "@/lib/states";
 import RunButtons from "@/components/run-buttons";
 import FlCsvUploader from "@/components/fl-csv-uploader";
-import LinkedInSniper, { type DirectBuyerLead } from "@/components/linkedin-sniper";
 import SubscriberActions from "@/components/subscriber-actions";
-import { isJunkProspect } from "@/lib/prospects";
 import AddClientForm from "@/components/add-client-form";
 import { fmtDate } from "@/lib/fmt";
 import type { Metadata } from "next";
@@ -114,8 +112,6 @@ export default async function Dashboard({
     city: string | null;
     total: number;
   }[] = [];
-  let sniperBars: { state: string; name: string; city: string }[] = [];
-  let directBuyers: DirectBuyerLead[] = [];
 
   try {
     await ensureSchema();
@@ -133,8 +129,6 @@ export default async function Dashboard({
       health,
       sheet,
       receiptsRes,
-      sniperRes,
-      buyersRes,
     ] = await Promise.all([
       db
         .select({ state: licenses.state, n: sql<number>`count(*)::int` })
@@ -202,39 +196,6 @@ export default async function Dashboard({
            FROM venue_receipts ORDER BY permit, period_end DESC, total DESC`
         )
         .catch(() => ({ rows: [] })),
-      pool
-        .query(
-          `SELECT state, trade_name AS name, coalesce(city, state) AS city
-           FROM events
-           WHERE state IN ('TX', 'NY', 'CA')
-             AND event_type = 'NEW_PENDING'
-             AND trade_name IS NOT NULL
-             AND occurred_at > now() - interval '21 days'
-           ORDER BY occurred_at DESC
-           LIMIT 30`
-        )
-        .catch(() => ({ rows: [] })),
-      pool
-        .query(
-          `SELECT p.id, p.name, p.category, p.website, p.phone, p.city, p.state, p.osm_key
-           FROM prospects p
-           WHERE p.state IN ('TX', 'NY', 'CA')
-             AND p.category IN ('insurance', 'equipment', 'distributor', 'attorney', 'brewery')
-             AND p.website IS NOT NULL AND p.website <> ''
-             AND p.osm_key NOT LIKE 'govdist/%'
-             AND NOT EXISTS (
-               SELECT 1 FROM outreach_sent os WHERE lower(os.company) = lower(p.name)
-             )
-           ORDER BY CASE p.category
-             WHEN 'insurance' THEN 1
-             WHEN 'equipment' THEN 2
-             WHEN 'distributor' THEN 3
-             WHEN 'attorney' THEN 4
-             ELSE 5
-           END, p.id DESC
-           LIMIT 240`
-        )
-        .catch(() => ({ rows: [] })),
     ]);
 
     byState = stateCounts;
@@ -271,40 +232,6 @@ export default async function Dashboard({
       }))
       .sort((a, b) => b.total - a.total)
       .slice(0, 15);
-    const perStateSeen = new Map<string, number>();
-    sniperBars = [];
-    for (const r of sniperRes.rows as Record<string, unknown>[]) {
-      const st = String(r.state ?? "");
-      const nm = String(r.name ?? "").trim();
-      const ct = String(r.city ?? st).trim();
-      if (!st || !nm) continue;
-      const c = perStateSeen.get(st) ?? 0;
-      if (c >= 2) continue;
-      perStateSeen.set(st, c + 1);
-      sniperBars.push({ state: st, name: nm, city: ct });
-    }
-    const buyerCountBySt = new Map<string, number>();
-    directBuyers = [];
-    for (const r of buyersRes.rows as Record<string, unknown>[]) {
-      const st = String(r.state ?? "");
-      const nm = String(r.name ?? "").trim();
-      const web = String(r.website ?? "").trim();
-      const cat = String(r.category ?? "").trim();
-      if (!st || !nm || !web) continue;
-      if (isJunkProspect(nm, web, cat)) continue;
-      const c = buyerCountBySt.get(st) ?? 0;
-      if (c >= 30) continue;
-      buyerCountBySt.set(st, c + 1);
-      directBuyers.push({
-        id: Number(r.id),
-        name: nm,
-        category: cat,
-        website: web,
-        phone: r.phone ? String(r.phone) : null,
-        city: r.city ? String(r.city) : null,
-        state: st,
-      });
-    }
   } catch (err) {
     ready = false;
     dbError = err instanceof Error ? err.message : String(err);
@@ -511,7 +438,7 @@ export default async function Dashboard({
         <section className="rounded-2xl border border-line bg-panel p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <p className="font-mono text-xs font-bold tracking-[0.16em] text-amber">
-              QUICK ACTIONS (AUTOPILOT RUNS DAILY AT 11:00 UTC)
+              QUICK ACTIONS (AUTOPILOT: 11:00 UTC FEEDS/DIGESTS · 14:00 UTC BEVERAGE OUTREACH)
             </p>
             {runRows[0] && (
               <span className="font-mono text-[11px] text-smoke">
@@ -659,19 +586,6 @@ export default async function Dashboard({
 
         {/* ===== 5. COLLAPSIBLE DEEP DETAILS (CLOSED BY DEFAULT — ZERO CLUTTER!) ===== */}
         <section className="space-y-3">
-          {/* Drawer -1: Zero-Ban Direct Buyer Closer */}
-          <details className="rounded-2xl border border-leaf/45 bg-panel" open>
-            <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4">
-              <span className="font-mono text-xs font-bold tracking-[0.14em] text-leaf">
-                🎯 ZERO-BAN FIRST CLIENT ENGINE — WEBSITE CONTACT FORMS + REDDIT (NO LINKEDIN NEEDED!)
-              </span>
-              <span className="font-mono text-xs text-leaf">EXPAND ▾</span>
-            </summary>
-            <div className="border-t border-line p-5">
-              <LinkedInSniper liveBars={sniperBars} directBuyers={directBuyers} adminKey={key2} />
-            </div>
-          </details>
-
           {/* Drawer 0: Florida 1-Click Official DBPR CSV Importer */}
           <details className="rounded-2xl border border-amber/40 bg-panel">
             <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4">

@@ -517,6 +517,15 @@ export async function sendTrialEnded(sub: {
     const unsubscribe = unsubscribeUrls(sub.email);
     const proUpgradeHref = checkoutUpgradeUrl(sub.email, "pro");
     const soloUpgradeHref = checkoutUpgradeUrl(sub.email, "solo");
+    const stCount = sub.states.split(",").map((x) => x.trim()).filter(Boolean).length;
+    const preferSolo = stCount <= 1 && sub.plan !== "pro";
+    const primaryHref = preferSolo ? soloUpgradeHref : proUpgradeHref;
+    const primaryBtn = preferSolo
+      ? `KEEP MY ${esc(prettyStates.toUpperCase())} FEED ($129/MO · ~$4/DAY) →`
+      : "LOCK IN PRO ($249/MO · 3 STATES) →";
+    const secondaryHtml = preferSolo
+      ? `<a href="${proUpgradeHref}" style="color:#c9bfae;font-family:monospace;font-size:11px;text-decoration:underline">Or cover 3 states with Pro ($249/mo)</a>`
+      : `<a href="${soloUpgradeHref}" style="color:#c9bfae;font-family:monospace;font-size:11px;text-decoration:underline">Or Solo 1-State ($129/mo)</a>`;
     const res = await sendTransactionalMail({
       from: alertFrom(),
       to: sub.email,
@@ -531,13 +540,13 @@ export async function sendTrialEnded(sub: {
           ${emailBrandHeader("Trial Ended · Seat Hold")}
           <h1 style="font-size:26px;margin:12px 0 6px">Your 7-day trial week just ended.</h1>
           <p style="color:#c9bfae;font-size:14px;line-height:1.7">For seven days you saw every new liquor-license filing in <strong style="color:#f2ead9">${esc(prettyStates)}</strong> the morning it posted — complete with street address, legal LLC, beverage spend estimate, and Google Maps route.</p>
-          <p style="color:#c9bfae;font-size:14px;line-height:1.7">New bars &amp; liquor stores keep filing every morning. We strictly cap each state at <strong style="color:#e9a13b">5 active seats</strong> — lock yours in now before another rep takes the territory.</p>
+          <p style="color:#c9bfae;font-size:14px;line-height:1.7">New bars &amp; liquor stores keep filing every morning. We strictly cap each state at <strong style="color:#e9a13b">5 active seats</strong> — one landed account typically brings $18K–$60K+ in first-year beverage orders, paying for your seat 100x over.</p>
           <div style="margin:24px 0;padding:18px;border:1px solid #e9a13b55;border-radius:12px;background:#261218">
-            <div style="font-family:monospace;font-size:10px;letter-spacing:0.18em;color:#e9a13b;font-weight:700">BEST VALUE · SAVE 36% ON 3 STATES</div>
-            <p style="margin:8px 0 14px;color:#f2ead9;font-size:14px;line-height:1.6"><strong>Pro Multi-State ($249/mo)</strong> — Any 3 states, up to 3 rep seats, Slack/CRM webhooks, and unlimited 19-column CSV exports.</p>
-            <a href="${proUpgradeHref}" style="background:#e9a13b;color:#140b0e;padding:12px 22px;border-radius:8px;font-family:monospace;font-size:12px;font-weight:700;letter-spacing:0.08em;text-decoration:none;display:inline-block">LOCK IN PRO ($249/MO) →</a>
+            <div style="font-family:monospace;font-size:10px;letter-spacing:0.18em;color:#e9a13b;font-weight:700">${preferSolo ? `HOLD YOUR ${esc(prettyStates.toUpperCase())} SEAT · MAX 5 PER STATE` : "BEST VALUE · SAVE 36% ON 3 STATES"}</div>
+            <p style="margin:8px 0 14px;color:#f2ead9;font-size:14px;line-height:1.6">${preferSolo ? `<strong>Territory Solo ($129/mo)</strong> — Every new ${esc(prettyStates)} filing at 7 AM, interactive route map, and unlimited 19-column CRM CSV exports.` : `<strong>Pro Multi-State ($249/mo)</strong> — Any 3 states, up to 3 rep seats, Slack/CRM webhooks, and unlimited 19-column CSV exports.`}</p>
+            <a href="${primaryHref}" style="background:#e9a13b;color:#140b0e;padding:12px 22px;border-radius:8px;font-family:monospace;font-size:12px;font-weight:700;letter-spacing:0.08em;text-decoration:none;display:inline-block">${primaryBtn}</a>
             &nbsp;&nbsp;
-            <a href="${soloUpgradeHref}" style="color:#c9bfae;font-family:monospace;font-size:11px;text-decoration:underline">Or Solo 1-State ($129/mo)</a>
+            ${secondaryHtml}
           </div>
           <p style="color:#8d8375;font-size:11px;line-height:1.7;font-family:monospace">
             <a href="${siteUrl()}/#pricing" style="color:#e9a13b">Compare plans</a> ·

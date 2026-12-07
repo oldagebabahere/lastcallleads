@@ -12,8 +12,10 @@ import {
 } from "@/lib/ingest-aggregator";
 import { runReceiptsIngest } from "@/lib/ingest-receipts";
 import { runAutoOutreach } from "@/lib/auto-outreach";
+import { harvestDistributors } from "@/lib/distributors";
 import { runMaintenance } from "@/lib/maintenance";
 import { sendTelegramOwner } from "@/lib/notify";
+import { harvestProspects } from "@/lib/prospects";
 import { BRAND } from "@/lib/brand";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
 import { db } from "@/db";
@@ -129,6 +131,20 @@ export async function POST(req: Request) {
     await ensureSchema();
     const report = await runMonthlyRecaps();
     return Response.json({ ok: true, report });
+  }
+
+  if (action === "harvest_prospects") {
+    await ensureSchema();
+    const st = (body.state ?? "TX").trim().toUpperCase();
+    if (!VALID_STATES.has(st)) {
+      return Response.json({ ok: false, error: "bad_state" }, { status: 400 });
+    }
+    const dist = await harvestDistributors(st, body.limit ?? 80);
+    const osm = await harvestProspects(st, ["equipment", "brewery"]).catch(() => ({
+      state: st,
+      results: [],
+    }));
+    return Response.json({ ok: true, state: st, distributors: dist, osm: osm.results });
   }
 
   if (action === "outreach") {

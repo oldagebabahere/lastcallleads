@@ -58,17 +58,20 @@ export async function GET(req: Request) {
     }
 
     const go = url.searchParams.get("go") === "1";
+    const skipDistVerify = url.searchParams.get("skipDistVerify") === "1";
     let unverifiedDist = 0;
     if (go) {
-      const checks = await mapLimit(govdistWithSite.slice(0, 180), 12, (d) =>
-        verifyDistributorHomepage(d.website)
-      );
-      checks.forEach((ok, idx) => {
-        if (!ok) {
-          badIds.push(govdistWithSite[idx].id);
-          unverifiedDist++;
-        }
-      });
+      if (!skipDistVerify) {
+        const checks = await mapLimit(govdistWithSite.slice(0, 180), 12, (d) =>
+          verifyDistributorHomepage(d.website)
+        );
+        checks.forEach((ok, idx) => {
+          if (!ok) {
+            badIds.push(govdistWithSite[idx].id);
+            unverifiedDist++;
+          }
+        });
+      }
       for (let i = 0; i < badIds.length; i += 500) {
         await db.delete(prospects).where(inArray(prospects.id, badIds.slice(i, i + 500)));
       }
