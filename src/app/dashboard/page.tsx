@@ -163,11 +163,11 @@ export default async function Dashboard({
       db.execute(sql`
         SELECT
           count(*)::int AS total,
-          count(*) FILTER (WHERE status = 'active')::int AS active,
+          count(*) FILTER (WHERE status IN ('active', 'pack'))::int AS active,
           count(*) FILTER (WHERE status = 'trial' AND (trial_ends_at IS NULL OR trial_ends_at > now()))::int AS live_trials,
           coalesce(sum(
             CASE
-              WHEN status <> 'active' THEN 0
+              WHEN status <> 'active' OR plan = 'pack' THEN 0
               WHEN plan = 'enterprise' THEN 499
               WHEN plan = 'pro' THEN 249
               ELSE 129
@@ -484,14 +484,14 @@ export default async function Dashboard({
                         <p className="mt-0.5 flex flex-wrap items-center gap-2 font-mono text-[11px]">
                           <span
                             className={
-                              s.status === "active"
+                              s.status === "active" || s.status === "pack"
                                 ? "font-bold text-leaf"
                                 : s.status === "trial"
                                   ? "font-bold text-amber"
                                   : "text-blood"
                             }
                           >
-                            {s.status.toUpperCase()}
+                            {s.status === "pack" ? "PAID $49 PACK" : s.status.toUpperCase()}
                           </span>
                           <span className="text-smoke">·</span>
                           <span className="text-cream/75">{s.plan}</span>

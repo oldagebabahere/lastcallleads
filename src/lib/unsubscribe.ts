@@ -79,7 +79,10 @@ export function exportUrl(email: string) {
   return `${siteUrl()}/api/export?${query}`;
 }
 
-export function checkoutUpgradeUrl(email: string, plan: "solo" | "pro" = "solo") {
+export function checkoutUpgradeUrl(
+  email: string,
+  plan: "solo" | "pro" | "pack" = "solo"
+) {
   const normalized = email.trim().toLowerCase();
   const token = scopedToken(normalized, "checkout");
   const query = new URLSearchParams({ email: normalized, token, plan }).toString();

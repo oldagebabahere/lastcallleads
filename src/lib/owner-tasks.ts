@@ -180,12 +180,12 @@ export async function runTrialTips(): Promise<{ sent: number; skipped: number }>
                 <a href="${ctaHref}" style="background:#e9a13b;color:#140b0e;padding:12px 22px;border-radius:8px;font-family:monospace;font-size:12px;font-weight:700;letter-spacing:0.08em;text-decoration:none;display:inline-block">${ctaLabel}</a>
               </p>
               <div style="margin:20px 0;padding:14px 16px;border:1px solid #3a222a;border-radius:10px;background:#190e12;font-family:monospace;font-size:11px;color:#c9bfae;line-height:1.7">
-                Ready to lock in your territory?
-                <a href="${soloHref}" style="color:#e9a13b;font-weight:700;margin-left:6px">Solo 1-State ($129/mo) →</a>
+                No subscription needed?
+                <a href="${checkoutUpgradeUrl(s.email, "pack")}" style="color:#e9a13b;font-weight:700;margin-left:6px">⚡ Buy 30-Day CSV Once ($49 One-Time) →</a>
+                <br/>Or lock daily 7 AM alerts:
+                <a href="${soloHref}" style="color:#e9a13b;margin-left:6px">Solo 1-State ($129/mo)</a>
                 &nbsp;·&nbsp;
                 <a href="${proHref}" style="color:#c9bfae">Pro 3-State ($249/mo)</a>
-                &nbsp;·&nbsp;
-                <a href="${exportUrl(s.email)}" style="color:#c9bfae">Download CSV ↓</a>
               </div>
               <p style="color:#8d8375;font-size:11px;line-height:1.7;font-family:monospace">
                 <a href="${unsubscribe.page}" style="color:#e9a13b">Stop alert emails</a>

@@ -48,7 +48,7 @@ export default async function UnlockCsvPage({
     permanentRedirect("/#pricing");
   }
 
-  if (sub.status === "active") {
+  if (sub.status === "active" || sub.status === "pack" || sub.plan === "pack") {
     permanentRedirect(`/api/export?email=${encodeURIComponent(email)}&token=${encodeURIComponent(token)}`);
   }
 
@@ -125,6 +125,7 @@ export default async function UnlockCsvPage({
   const previewLocked = cleanRows.slice(3, 8);
 
   const preferSolo = stateList.length <= 1 && sub.plan !== "pro";
+  const packCheckout = checkoutUpgradeUrl(email, "pack");
   const soloCheckout = checkoutUpgradeUrl(email, "solo");
   const proCheckout = checkoutUpgradeUrl(email, "pro");
   const primaryCheckout = preferSolo ? soloCheckout : proCheckout;
@@ -195,23 +196,32 @@ export default async function UnlockCsvPage({
             ))}
           </ul>
 
-          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="mt-7 flex flex-col gap-3">
             <a
-              href={primaryCheckout}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber px-7 py-4 font-mono text-xs font-bold tracking-[0.12em] text-[#140b0e] transition hover:brightness-110 sm:text-sm"
+              href={packCheckout}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber px-7 py-4 font-mono text-xs font-bold tracking-[0.1em] text-[#140b0e] transition hover:brightness-110 sm:text-sm"
             >
-              {preferSolo
-                ? `UNLOCK FULL ${prettyStates.toUpperCase()} CSV ($129/MO) →`
-                : "UNLOCK 3-STATE PRO CSV ($249/MO) →"}
+              ⚡ DOWNLOAD ALL {totalCount.toLocaleString()} {prettyStates.toUpperCase()} VENUES NOW — $49 ONE-TIME (NO SUBSCRIPTION)
               <ArrowRight className="h-4 w-4" />
             </a>
 
-            <a
-              href={preferSolo ? proCheckout : soloCheckout}
-              className="inline-flex items-center justify-center rounded-xl border border-line bg-ink px-5 py-4 font-mono text-xs font-semibold text-cream/85 transition hover:border-amber/60 hover:text-amber"
-            >
-              {preferSolo ? "Or 3-State Pro ($249/mo)" : "Or 1-State Solo ($129/mo)"}
-            </a>
+            <div className="flex flex-col gap-2.5 sm:flex-row">
+              <a
+                href={primaryCheckout}
+                className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl border border-amber/45 bg-amber/10 px-5 py-3.5 font-mono text-xs font-bold text-amber transition hover:border-amber hover:bg-amber/20"
+              >
+                {preferSolo
+                  ? `Or Lock Daily 7 AM ${prettyStates} Alerts + Unlimited CSVs ($129/mo) →`
+                  : "Or Lock 3-State Pro Daily Feed + Unlimited CSVs ($249/mo) →"}
+              </a>
+
+              <a
+                href={preferSolo ? proCheckout : soloCheckout}
+                className="inline-flex items-center justify-center rounded-xl border border-line bg-ink px-4 py-3.5 font-mono text-xs font-semibold text-cream/85 transition hover:border-amber/60 hover:text-amber"
+              >
+                {preferSolo ? "3-State Pro ($249/mo)" : "1-State Solo ($129/mo)"}
+              </a>
+            </div>
           </div>
 
           {trialLive && (

@@ -11,9 +11,9 @@ import Reveal from "@/components/reveal";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
-  title: "Instant US Bar & Liquor Revenue CSV Data Packs ($399–$999)",
+  title: "Instant US Bar & Liquor Filings CSV Data Packs ($49–$999)",
   description:
-    "Download verified bulk CSV datasets: Top 2,500 Highest-Revenue Texas Bars ranked by official monthly alcohol sales, 9-State Pre-Opening + Active Hospitality Register, and Exclusive Metro Territory Locks.",
+    "Download verified bulk CSV datasets: $49 One-Time 30-Day Pre-Opening Bar Filings CSV for any live US state, Top 2,500 Highest-Revenue Texas Bars ($399), and 9-State Hospitality Master Pack ($599).",
   alternates: { canonical: "/datasets" },
 };
 
@@ -108,6 +108,53 @@ export default async function DatasetsPage() {
             </p>
           </div>
         </div>
+
+        {/* Featured $49 One-Time Starter State CSV Pack (Instant Dodo Checkout!) */}
+        <Reveal delay={20}>
+          <div className="mt-10 rounded-2xl border-2 border-amber/65 bg-gradient-to-br from-amber/15 via-panel to-panel p-7 shadow-2xl sm:p-8">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber/50 bg-amber/20 px-3 py-1 font-mono text-[10px] font-bold tracking-[0.16em] text-amber">
+                <Sparkles className="h-3.5 w-3.5" /> INSTANT CHECKOUT · NO SUBSCRIPTION · MOST POPULAR FIRST BUY
+              </span>
+              <div className="flex items-baseline gap-2">
+                <span className="font-display text-4xl font-semibold text-amber">$49</span>
+                <span className="font-mono text-xs text-cream/80">ONE-TIME DOWNLOAD</span>
+              </div>
+            </div>
+
+            <h2 className="font-display mt-3 text-2xl font-medium text-cream sm:text-3xl">
+              30-Day Pre-Opening Bar &amp; Liquor Filings CSV — Pick Any Live State ($49 Once)
+            </h2>
+            <p className="mt-2 max-w-3xl text-sm leading-relaxed text-smoke">
+              Every newly-filed bar, restaurant, nightclub, and package store from the past 30 days
+              (60–90 days pre-opening) in 19 HubSpot/Excel-ready columns: street address, legal LLC
+              entity, direct phone where filed, beverage spend estimate, Google Maps &amp; LinkedIn
+              owner search URLs. Instant automated email delivery right after payment.
+            </p>
+
+            <div className="mt-5 flex flex-wrap gap-2.5">
+              {[
+                ["TX", "Texas"],
+                ["NY", "New York"],
+                ["CA", "California"],
+                ["IL", "Illinois (Chicago)"],
+                ["WA", "Washington"],
+                ["CO", "Colorado"],
+                ["OR", "Oregon"],
+                ["MO", "Missouri"],
+                ["CT", "Connecticut"],
+              ].map(([code, label]) => (
+                <a
+                  key={code}
+                  href={`/api/checkout?plan=pack&state=${code}`}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber px-4 py-2.5 font-mono text-xs font-bold tracking-[0.08em] text-[#140b0e] transition hover:brightness-110"
+                >
+                  Buy {label} 30-Day CSV ($49) <ArrowRight className="h-3.5 w-3.5" />
+                </a>
+              ))}
+            </div>
+          </div>
+        </Reveal>
 
         {/* 3 High-Ticket Offers */}
         <div className="mt-12 grid gap-6 lg:grid-cols-3">

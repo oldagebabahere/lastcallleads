@@ -21,7 +21,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 import { LIVE_STATE_SET } from "@/lib/states";
 
 const VALID_STATES = LIVE_STATE_SET;
-const KNOWN_PLANS = new Set(["solo", "pro"]);
+const KNOWN_PLANS = new Set(["solo", "pro", "pack"]);
 
 export async function POST(req: Request) {
   if (!rateLimit({ key: `sub:${clientIp(req)}`, max: 6, windowMs: 60_000 })) {
@@ -47,7 +47,9 @@ export async function POST(req: Request) {
     return Response.json({ ok: false, error: "invalid_email" }, { status: 422 });
   }
 
-  const plan = KNOWN_PLANS.has(body.plan ?? "") ? (body.plan as "solo" | "pro") : "solo";
+  const plan = KNOWN_PLANS.has(body.plan ?? "")
+    ? (body.plan as "solo" | "pro" | "pack")
+    : "solo";
   const states = (body.states ?? [])
     .map((s) => String(s).trim().toUpperCase())
     .filter((s) => VALID_STATES.has(s));
@@ -58,11 +60,12 @@ export async function POST(req: Request) {
     );
   }
   const uniqueStates = Array.from(new Set(states));
-  const stateList = plan === "solo" ? uniqueStates.slice(0, 1) : uniqueStates.slice(0, 3);
+  const stateList =
+    plan === "pro" ? uniqueStates.slice(0, 3) : uniqueStates.slice(0, 1);
 
   const rawRef = (body.ref ?? "").trim().toLowerCase();
   const refBy = EMAIL_RE.test(rawRef) && rawRef !== email ? rawRef : null;
-  const wantCheckout = Boolean(body.immediateCheckout);
+  const wantCheckout = Boolean(body.immediateCheckout) || plan === "pack";
 
   await ensureSchema();
 
@@ -154,8 +157,10 @@ export async function POST(req: Request) {
           plan,
         }).catch(() => undefined);
       }
+      const priceTag =
+        plan === "pack" ? "$49 One-Time CSV" : plan === "pro" ? "$249/mo" : "$129/mo";
       await sendTelegramOwner(
-        `💳 DIRECT CHECKOUT STARTED!\nEmail: ${email}\nPlan: ${plan.toUpperCase()} (${plan === "pro" ? "$249/mo" : "$129/mo"})\nStates: ${stateList.join(", ")}\nSafety net: 7-day free trial + welcome leads also armed if they abandon checkout!`
+        `💳 DIRECT CHECKOUT STARTED!\nEmail: ${email}\nPlan: ${plan.toUpperCase()} (${priceTag})\nStates: ${stateList.join(", ")}\nSafety net: 7-day free trial + welcome leads also armed if they abandon checkout!`
       ).catch(() => undefined);
       return Response.json({ ok: true, mode: "checkout", checkoutUrl });
     } catch {

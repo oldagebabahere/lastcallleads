@@ -20,10 +20,17 @@ const DODO_API = (
 
 const MAX_WEBHOOK_AGE_SEC = 300; // 5-minute replay-attack window
 
+export const DODO_PACK_PRODUCT_ID = (
+  process.env.DODO_PRODUCT_ID_PACK ?? "pdt_0NtYRDL11HPojYyJdGyVb"
+).trim();
+
+export const DODO_PACK_DIRECT_BUY_URL = `https://checkout.dodopayments.com/buy/${DODO_PACK_PRODUCT_ID}?quantity=1`;
+
 export function dodoConfigured(): boolean {
   return Boolean(
     process.env.DODO_API_KEY?.trim() &&
-      (process.env.DODO_PRODUCT_ID?.trim() ||
+      (DODO_PACK_PRODUCT_ID ||
+        process.env.DODO_PRODUCT_ID?.trim() ||
         process.env.DODO_PRODUCT_ID_SOLO?.trim() ||
         process.env.DODO_PRODUCT_ID_PRO?.trim() ||
         process.env.DODO_PRODUCT_SOLO?.trim() ||
@@ -100,29 +107,37 @@ export function verifyDodoWebhook(
 }
 
 export async function createDodoCheckout(opts: {
-  email: string;
-  subscriberId: number;
+  email?: string;
+  subscriberId?: number;
   returnUrl: string;
   plan?: string;
   states?: string;
 }): Promise<string> {
   const key = process.env.DODO_API_KEY?.trim();
-  if (!key) throw new Error("DODO_API_KEY not configured");
+  if (!key) {
+    if (opts.plan === "pack") return DODO_PACK_DIRECT_BUY_URL;
+    throw new Error("DODO_API_KEY not configured");
+  }
 
   const productId =
-    opts.plan === "pro"
-      ? (
-          process.env.DODO_PRODUCT_ID_PRO ??
-          process.env.DODO_PRODUCT_PRO ??
-          process.env.DODO_PRODUCT_ID
-        )?.trim()
-      : (
-          process.env.DODO_PRODUCT_ID_SOLO ??
-          process.env.DODO_PRODUCT_SOLO ??
-          process.env.DODO_PRODUCT_ID
-        )?.trim();
+    opts.plan === "pack"
+      ? DODO_PACK_PRODUCT_ID
+      : opts.plan === "pro"
+        ? (
+            process.env.DODO_PRODUCT_ID_PRO ??
+            process.env.DODO_PRODUCT_PRO ??
+            process.env.DODO_PRODUCT_ID
+          )?.trim()
+        : (
+            process.env.DODO_PRODUCT_ID_SOLO ??
+            process.env.DODO_PRODUCT_SOLO ??
+            process.env.DODO_PRODUCT_ID
+          )?.trim();
 
   if (!productId) throw new Error("DODO_PRODUCT_ID not configured");
+
+  const resolvedPlan =
+    opts.plan === "pack" ? "pack" : opts.plan === "pro" ? "pro" : "solo";
 
   const res = await fetch(`${DODO_API}/checkouts`, {
     method: "POST",
@@ -132,12 +147,12 @@ export async function createDodoCheckout(opts: {
     },
     body: JSON.stringify({
       product_cart: [{ product_id: productId, quantity: 1 }],
-      customer: { email: opts.email },
+      ...(opts.email ? { customer: { email: opts.email } } : {}),
       return_url: opts.returnUrl,
       metadata: {
-        subscriber_id: String(opts.subscriberId),
-        subscriber_email: opts.email,
-        plan: opts.plan === "pro" ? "pro" : "solo",
+        ...(opts.subscriberId ? { subscriber_id: String(opts.subscriberId) } : {}),
+        ...(opts.email ? { subscriber_email: opts.email } : {}),
+        plan: resolvedPlan,
         ...(opts.states ? { states: opts.states } : {}),
       },
     }),

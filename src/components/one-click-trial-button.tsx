@@ -37,8 +37,9 @@ export default function OneClickTrialButton({
     return () => window.clearTimeout(timer);
   }, [email, stateCode, company, token]);
 
-  async function activate(immediateCheckout = false) {
+  async function activate(mode: "trial" | "pack" | "solo" = "trial") {
     if (phase === "loading" || phase === "checkout") return;
+    const immediateCheckout = mode !== "trial";
     setPhase(immediateCheckout ? "checkout" : "loading");
     setMsg("");
     try {
@@ -48,7 +49,7 @@ export default function OneClickTrialButton({
         body: JSON.stringify({
           email,
           states: [stateCode],
-          plan: "solo",
+          plan: mode === "pack" ? "pack" : "solo",
           immediateCheckout,
         }),
       });
@@ -98,7 +99,7 @@ export default function OneClickTrialButton({
     <div className="space-y-3">
       <button
         type="button"
-        onClick={() => void activate(false)}
+        onClick={() => void activate("trial")}
         disabled={phase === "loading" || phase === "checkout"}
         className="btn-mint mx-auto justify-center px-8 py-4 text-sm font-semibold sm:text-base disabled:opacity-60"
       >
@@ -117,12 +118,12 @@ export default function OneClickTrialButton({
       <p className="font-mono text-[11px] text-smoke">
         Pre-filled for <span className="text-amber">{email}</span> · 7 days free · cancel in 1 click
       </p>
-      <div className="pt-1">
+      <div className="pt-1.5 flex flex-col items-center gap-2">
         <button
           type="button"
-          onClick={() => void activate(true)}
+          onClick={() => void activate("pack")}
           disabled={phase === "loading" || phase === "checkout"}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-amber/45 bg-amber/10 px-4 py-2 font-mono text-[11px] font-semibold text-amber transition hover:border-amber hover:bg-amber/20 disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-amber/60 bg-amber/15 px-5 py-2.5 font-mono text-xs font-bold text-amber transition hover:border-amber hover:bg-amber hover:text-[#140b0e] disabled:opacity-60"
         >
           {phase === "checkout" ? (
             <>
@@ -131,9 +132,17 @@ export default function OneClickTrialButton({
             </>
           ) : (
             <>
-              Need the full 30-day {stateName} CSV + seat lock right now? Lock Territory ($129/mo) →
+              ⚡ Download All 30-Day {stateName} Bar Filings CSV Now — $49 One-Time (No Subscription) →
             </>
           )}
+        </button>
+        <button
+          type="button"
+          onClick={() => void activate("solo")}
+          disabled={phase === "loading" || phase === "checkout"}
+          className="font-mono text-[11px] text-smoke underline underline-offset-4 hover:text-amber disabled:opacity-60"
+        >
+          Or lock ongoing daily 7 AM {stateName} territory seat ($129/mo) →
         </button>
       </div>
       {phase === "error" && <p className="font-mono text-xs text-blood">{msg}</p>}

@@ -298,12 +298,15 @@ export function digestHtml(
   const stateCount = sub.states.split(",").map((x) => x.trim()).filter(Boolean).length;
   const preferSolo = stateCount <= 1 && sub.plan !== "pro";
   const directUpgradeHref = checkoutUpgradeUrl(sub.email, preferSolo ? "solo" : "pro");
+  const packUpgradeHref = checkoutUpgradeUrl(sub.email, "pack");
   const upgradePriceLabel = preferSolo ? "$129/mo" : "$249/mo";
 
   const upgradeBanner = isTrial
     ? `<div style="margin:0 0 20px;padding:14px 16px;border:1px solid #e9a13b55;border-radius:10px;background:#1d120f;font-family:Arial,sans-serif;font-size:12px;line-height:1.7;color:#c9bfae">
         <strong style="color:#e9a13b">7-Day Free Trial Preview</strong> — showing your top <strong style="color:#fff">${ranked.length}</strong> unlocked filings${remainingCount > 0 ? ` (<strong style="color:#e9a13b">+${remainingCount} more</strong> new filings locked below)` : ""}.
-        <a href="${directUpgradeHref}" style="color:#e9a13b;font-weight:700;margin-left:6px">Unlock all ${totalCount} + 30-Day CSV (${upgradePriceLabel}) →</a>
+        <a href="${packUpgradeHref}" style="color:#e9a13b;font-weight:700;margin-left:6px">Grab 30-Day CSV ($49 One-Time) →</a>
+        &nbsp;·&nbsp;
+        <a href="${directUpgradeHref}" style="color:#c9bfae;text-decoration:underline">Or Daily Seat (${upgradePriceLabel})</a>
       </div>`
     : "";
 
@@ -328,7 +331,10 @@ export function digestHtml(
             ${lockedRowsHtml ? `<div style="margin:12px 0">${lockedRowsHtml}</div>` : ""}
             <p style="margin:10px 0 14px;font-family:Arial,sans-serif;font-size:12px;color:#d6c7ba;line-height:1.6">Lock your territory seat (max 5/state) to unlock all <strong style="color:#fff">${totalCount.toLocaleString()}</strong> morning filings + instant <strong style="color:#fff">30-day 19-column CRM CSV download</strong>.</p>
             <div>
-              <a href="${directUpgradeHref}" style="background:#e9a13b;color:#140b0e;padding:10px 18px;border-radius:7px;text-decoration:none;font-weight:700;display:inline-block">UNLOCK ALL ${totalCount.toLocaleString()} FILINGS + FULL CSV (${upgradePriceLabel.toUpperCase()}) →</a>
+              <a href="${packUpgradeHref}" style="background:#e9a13b;color:#140b0e;padding:10px 18px;border-radius:7px;text-decoration:none;font-weight:700;display:inline-block">⚡ DOWNLOAD FULL 30-DAY CSV ($49 ONE-TIME · NO SUBSCRIPTION) →</a>
+            </div>
+            <div style="margin-top:10px">
+              <a href="${directUpgradeHref}" style="color:#e9a13b;text-decoration:underline;font-weight:700">Or unlock ongoing daily 7 AM filings + unlimited CSVs (${upgradePriceLabel}) →</a>
             </div>
           </div>`
         : `<div style="margin:22px 0 0;padding:16px;border:1px solid #3a222a;background:#180f12;border-radius:10px;text-align:center;font-family:monospace;font-size:11px;color:#c9bfae">
@@ -502,11 +508,13 @@ export async function sendTrialStarted(input: {
           </div>
           ${previewRowsHtml}
           <div style="margin:22px 0;padding:16px;border:1px solid #e9a13b55;border-radius:12px;background:#261218">
-            <div style="font-family:monospace;font-size:10px;letter-spacing:0.18em;color:#e9a13b;font-weight:700">LOCK YOUR TERRITORY SEAT (MAX 5 SEATS / STATE)</div>
-            <p style="margin:8px 0 12px;font-size:13px;color:#d6c7ba;line-height:1.6">Most reps upgrade to <strong style="color:#fff">Pro ($249/mo · 3 States + Instant Slack Alerts + Unlimited CRM CSV)</strong> during trial week so they lock their territory before competitors do.</p>
-            <a style="background:#e9a13b;color:#140b0e;padding:10px 18px;border-radius:8px;font-family:monospace;font-size:11px;font-weight:700;text-decoration:none;display:inline-block" href="${proUpgradeLink}">UPGRADE TO PRO ($249/MO) →</a>
+            <div style="font-family:monospace;font-size:10px;letter-spacing:0.18em;color:#e9a13b;font-weight:700">NO SUBSCRIPTION NEEDED? INSTANT 30-DAY CSV ($49 ONE-TIME)</div>
+            <p style="margin:8px 0 12px;font-size:13px;color:#d6c7ba;line-height:1.6">Download every newly-filed bar, restaurant &amp; liquor store from the last 30 days in <strong style="color:#fff">${esc(prettyStates)}</strong> (19-column CRM CSV) for a single <strong style="color:#e9a13b">$49 one-time payment</strong> — or lock your ongoing daily seat below.</p>
+            <a style="background:#e9a13b;color:#140b0e;padding:10px 18px;border-radius:8px;font-family:monospace;font-size:11px;font-weight:700;text-decoration:none;display:inline-block" href="${checkoutUpgradeUrl(input.email, "pack")}">⚡ BUY 30-DAY CSV PACK ($49 ONE-TIME) →</a>
             &nbsp;&nbsp;
-            <a style="color:#c9bfae;font-family:monospace;font-size:11px;text-decoration:underline" href="${soloUpgradeLink}">Solo 1-State ($129/mo)</a>
+            <a style="color:#e9a13b;font-family:monospace;font-size:11px;text-decoration:underline" href="${soloUpgradeLink}">Solo Seat ($129/mo)</a>
+            &nbsp;·&nbsp;
+            <a style="color:#c9bfae;font-family:monospace;font-size:11px;text-decoration:underline" href="${proUpgradeLink}">3-State Pro ($249/mo)</a>
           </div>
           <p style="margin-top:20px;color:#777;font-size:11px;line-height:1.7;font-family:monospace">
             <a style="color:#e9a13b" href="${prefsUrl(input.email)}">Filter ZIP codes &amp; Slack webhooks</a> ·
@@ -575,6 +583,9 @@ export async function sendTrialEnded(sub: {
             <a href="${primaryHref}" style="background:#e9a13b;color:#140b0e;padding:12px 22px;border-radius:8px;font-family:monospace;font-size:12px;font-weight:700;letter-spacing:0.08em;text-decoration:none;display:inline-block">${primaryBtn}</a>
             &nbsp;&nbsp;
             ${secondaryHtml}
+            <div style="margin-top:12px;padding-top:10px;border-top:1px solid #3a222a">
+              <a href="${checkoutUpgradeUrl(sub.email, "pack")}" style="color:#e9a13b;font-family:monospace;font-size:11px;font-weight:700;text-decoration:underline">⚡ No subscription needed? Download the full 30-day ${esc(prettyStates)} CSV once for $49 (One-Time) →</a>
+            </div>
           </div>
           <p style="color:#8d8375;font-size:11px;line-height:1.7;font-family:monospace">
             <a href="${siteUrl()}/#pricing" style="color:#e9a13b">Compare plans</a> ·
@@ -781,6 +792,58 @@ export async function sendWelcome(input: {
     detail,
     eventCount: 0,
   });
+  return { status, detail };
+}
+
+export async function sendPackDelivered(input: {
+  email: string;
+  states: string;
+}): Promise<{ status: SendStatus; detail: string }> {
+  const prettyStates = formatStateNames(input.states);
+  const primarySt = (input.states.split(",")[0] ?? "TX").trim().toUpperCase();
+  const mapHref = `${siteUrl()}/map?state=${encodeURIComponent(primarySt)}&email=${encodeURIComponent(input.email)}&token=${encodeURIComponent(scopedToken(input.email, "unlock"))}`;
+  const csvHref = exportUrl(input.email);
+  const subject = `Your 30-Day ${prettyStates} New Bar Filings CSV is ready to download`;
+  let status: SendStatus = "dry_run";
+  let detail = "No mail transport configured";
+  const ready = isMailTransportConfigured();
+
+  if (ready) {
+    const unsubscribe = unsubscribeUrls(input.email);
+    const res = await sendTransactionalMail({
+      from: alertFrom(),
+      to: input.email,
+      replyTo: PUBLIC_CONFIG.contactEmail,
+      subject,
+      headers: {
+        "List-Unsubscribe": `<${unsubscribe.oneClick}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      },
+      html: `<!doctype html><html><body style="margin:0;background:#0b0906;color:#f2ead9;font-family:Arial,sans-serif">
+        <div style="max-width:620px;margin:auto;padding:36px 20px">
+          ${emailBrandHeader("30-Day CRM CSV Pack · Instant Download")}
+          <h1 style="font-family:Georgia,serif;font-size:28px;margin:10px 0">Your ${esc(prettyStates)} CSV is unlocked.</h1>
+          <p style="color:#c9bfae;font-size:14px;line-height:1.7">Thank you for your order! Click below to download your full 19-column HubSpot / Salesforce / Excel CSV of newly-filed bars, restaurants &amp; liquor stores in <strong style="color:#fff">${esc(prettyStates)}</strong> (60–90 days pre-opening):</p>
+          <div style="margin:22px 0">
+            <a style="background:#e9a13b;color:#140b0e;padding:13px 24px;border-radius:9px;font-family:monospace;font-size:12px;font-weight:700;letter-spacing:0.08em;text-decoration:none;display:inline-block" href="${csvHref}">⬇ DOWNLOAD FULL 30-DAY 19-COLUMN CSV →</a>
+          </div>
+          <p style="color:#c9bfae;font-size:13px;line-height:1.7">
+            • <a style="color:#e9a13b;font-weight:700" href="${mapHref}">Open Interactive Territory Map &amp; Google Maps Route Planner →</a><br/>
+            • <a style="color:#e9a13b" href="${prefsUrl(input.email)}">Switch state or filter specific cities/ZIPs before exporting →</a>
+          </p>
+          <p style="margin-top:24px;color:#8d8375;font-size:11px;line-height:1.7;font-family:monospace">
+            Questions? Just reply to this email · ${esc(PUBLIC_CONFIG.legalName)}${PUBLIC_CONFIG.postalAddress ? ` · ${esc(PUBLIC_CONFIG.postalAddress)}` : ""}
+          </p>
+        </div></body></html>`,
+    });
+    status = res.status;
+    detail = res.detail;
+  }
+
+  await db
+    .insert(emailLog)
+    .values({ toEmail: input.email, subject, status, detail, eventCount: 1 })
+    .catch(() => undefined);
   return { status, detail };
 }
 

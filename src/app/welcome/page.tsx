@@ -67,8 +67,8 @@ export default async function WelcomePage({
     .split(",")
     .map((s) => s.trim().toUpperCase())
     .filter((s) => LIVE_STATE_SET.has(s));
-  let subStatus: string = session === "ok" ? "active" : "trial";
-  let subPlan = plan === "pro" ? "pro" : "solo";
+  let subStatus: string = session === "ok" ? (plan === "pack" ? "pack" : "active") : "trial";
+  let subPlan = plan === "pack" ? "pack" : plan === "pro" ? "pro" : "solo";
   let instantLeads: InstantLead[] = [];
 
   if (tokenValid) {
@@ -188,6 +188,10 @@ export default async function WelcomePage({
   const prefsHref = tokenValid ? prefsUrl(cleanEmail) : "/prefs";
   const proCheckoutHref = tokenValid ? checkoutUpgradeUrl(cleanEmail, "pro") : "/#pricing";
   const soloCheckoutHref = tokenValid ? checkoutUpgradeUrl(cleanEmail, "solo") : "/#pricing";
+  const packCheckoutHref = tokenValid
+    ? checkoutUpgradeUrl(cleanEmail, "pack")
+    : `/api/checkout?plan=pack&state=${encodeURIComponent(primaryState)}`;
+  const isPaidAccess = subStatus === "active" || subStatus === "pack" || subPlan === "pack";
   const territoryPretty = subStates.length ? formatStateNames(subStates.join(",")) : "your selected market";
 
   return (
@@ -203,9 +207,11 @@ export default async function WelcomePage({
               </span>
               <div>
                 <p className="font-mono text-[11px] font-bold tracking-[0.2em] text-leaf">
-                  {subStatus === "active"
-                    ? "PAID MEMBERSHIP ACTIVE"
-                    : "7-DAY FREE TRIAL UNLOCKED · NO CARD"}
+                  {subStatus === "pack" || subPlan === "pack"
+                    ? "PAID 30-DAY CSV PACK UNLOCKED"
+                    : subStatus === "active"
+                      ? "PAID MEMBERSHIP ACTIVE"
+                      : "7-DAY FREE TRIAL UNLOCKED · NO CARD"}
                 </p>
                 <h1 className="font-display mt-1 text-3xl font-medium text-cream sm:text-4xl">
                   You&apos;re in — <span className="italic text-amber">{territoryPretty}</span> is
@@ -307,7 +313,7 @@ export default async function WelcomePage({
         )}
 
         {/* HIGH-CONVERTING PRO UPGRADE MODULE (For Trial Users!) */}
-        {subStatus !== "active" && (
+        {!isPaidAccess && (
           <section className="mt-8 rounded-2xl border border-amber/50 bg-gradient-to-br from-[#2a131a] via-panel to-panel p-6 sm:p-8">
             <div className="flex flex-wrap items-start justify-between gap-6">
               <div className="max-w-xl">
@@ -343,23 +349,27 @@ export default async function WelcomePage({
                 </ul>
               </div>
 
-              <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:min-w-[260px]">
+              <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:min-w-[270px]">
+                <a
+                  href={packCheckoutHref}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber px-6 py-3.5 font-mono text-xs font-bold tracking-[0.1em] text-[#140b0e] transition-transform hover:scale-[1.02]"
+                >
+                  ⚡ BUY 30-DAY CSV ($49 ONE-TIME) →
+                </a>
+                <a
+                  href={soloCheckoutHref}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-amber/45 bg-amber/10 px-5 py-3 font-mono text-[11px] font-bold tracking-[0.1em] text-amber hover:bg-amber/20"
+                >
+                  OR DAILY 7 AM SEAT ($129/MO · 1 STATE)
+                </a>
                 <a
                   href={proCheckoutHref}
-                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber px-6 py-3.5 font-mono text-xs font-bold tracking-[0.12em] text-[#140b0e] transition-transform hover:scale-[1.02]"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-ink px-5 py-2.5 font-mono text-[11px] font-semibold tracking-[0.1em] text-cream/80 hover:border-amber/50 hover:text-amber"
                 >
-                  LOCK IN PRO ($249/MO · 3 STATES) →
+                  OR 3-STATE PRO ($249/MO)
                 </a>
-                {subPlan === "solo" && (
-                  <a
-                    href={soloCheckoutHref}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-ink px-5 py-3 font-mono text-[11px] font-semibold tracking-[0.1em] text-cream/80 hover:border-amber/50 hover:text-amber"
-                  >
-                    OR LOCK IN SOLO ($129/MO · 1 STATE)
-                  </a>
-                )}
                 <p className="text-center font-mono text-[10px] text-smoke">
-                  Keep testing free for 7 days — upgrade anytime.
+                  Instant CSV delivery — zero recurring commitment on $49 pack.
                 </p>
               </div>
             </div>

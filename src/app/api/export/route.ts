@@ -35,16 +35,18 @@ export async function GET(req: Request) {
     return Response.json({ ok: false, error: "not_found" }, { status: 404 });
   }
 
+  const isFullUnlocked =
+    sub.status === "active" || sub.status === "pack" || sub.plan === "pack";
   const isSample = url.searchParams.get("sample") === "1";
   const trialLive =
     sub.status === "trial" &&
     Boolean(sub.trialEndsAt) &&
     new Date(sub.trialEndsAt!).getTime() > Date.now();
 
-  // REVENUE GATE: Only paid `active` subscribers download the full 2,000-row 30-day CRM CSV!
+  // REVENUE GATE: Paid `active` subscribers & `$49` One-Time `pack` buyers download the full 2,000-row 30-day CRM CSV!
   // When a trial/expired user clicks any "Download CSV" link in their email or dashboard,
   // route them to the high-converting 1-click `/unlock-csv` Dodo checkout closer (unless `?sample=1` 5-row preview).
-  if (sub.status !== "active") {
+  if (!isFullUnlocked) {
     if (!isSample || !trialLive) {
       return Response.redirect(
         `${siteUrl()}/unlock-csv?email=${encodeURIComponent(email)}&token=${encodeURIComponent(token)}`,
@@ -151,7 +153,7 @@ export async function GET(req: Request) {
   const allFiltered = [...bestByKey.values()]
     .sort((a, b) => b.scoreVal - a.scoreVal)
     .map((x) => x.e);
-  const filtered = sub.status === "active" ? allFiltered : allFiltered.slice(0, 5);
+  const filtered = isFullUnlocked ? allFiltered : allFiltered.slice(0, 5);
 
   const header = [
     "signal",

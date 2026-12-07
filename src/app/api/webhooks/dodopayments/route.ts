@@ -7,8 +7,8 @@
 import { db } from "@/db";
 import { ensureSchema } from "@/db/bootstrap";
 import { subscribers, webhookEvents } from "@/db/schema";
-import { verifyDodoWebhook } from "@/lib/dodo";
-import { alertFrom, sendWelcome } from "@/lib/email";
+import { DODO_PACK_PRODUCT_ID, verifyDodoWebhook } from "@/lib/dodo";
+import { alertFrom, sendPackDelivered, sendWelcome } from "@/lib/email";
 import { isMailTransportConfigured, sendTransactionalMail } from "@/lib/mailer";
 import { sendTelegramOwner } from "@/lib/notify";
 import { LIVE_STATE_SET } from "@/lib/states";
@@ -36,6 +36,7 @@ type DodoEvent = {
 
 function getLastCallProductIds(): Set<string> {
   const ids = [
+    DODO_PACK_PRODUCT_ID,
     process.env.DODO_PRODUCT_ID,
     process.env.DODO_PRODUCT_ID_SOLO,
     process.env.DODO_PRODUCT_ID_PRO,
@@ -195,8 +196,13 @@ export async function POST(req: Request) {
   const customerId = data.customer_id ?? data.customer?.customer_id ?? null;
   const subscriptionId = data.subscription_id ?? null;
   const metaPlan = String(data.metadata?.plan ?? "").toLowerCase();
-  const resolvedPlan =
-    metaPlan === "pro" || metaPlan === "enterprise" ? metaPlan : "solo";
+  const isPackPurchase =
+    metaPlan === "pack" || eventProducts.includes(DODO_PACK_PRODUCT_ID);
+  const resolvedPlan = isPackPurchase
+    ? "pack"
+    : metaPlan === "pro" || metaPlan === "enterprise"
+      ? metaPlan
+      : "solo";
   const metaStatesRaw = String(data.metadata?.states ?? "")
     .split(",")
     .map((s) => s.trim().toUpperCase())
@@ -224,6 +230,56 @@ export async function POST(req: Request) {
       .limit(1);
 
     let sub = existing[0];
+    if (isPackPurchase) {
+      // $49 One-Time 30-Day CSV Pack fulfillment:
+      // Unlocks full 30-day 19-column CSV immediately & emails download link automatically,
+      // while preserving any existing `active` monthly subscription if they already had one!
+      const keepActiveSub = Boolean(sub && sub.status === "active" && sub.plan !== "pack");
+      const nextStates = metaStatesRaw.length
+        ? resolvedStates
+        : sub?.states || "TX";
+      if (!sub) {
+        const inserted = await db
+          .insert(subscribers)
+          .values({
+            email,
+            name: data.customer?.name ?? null,
+            plan: "pack",
+            states: nextStates,
+            status: "pack",
+            emailOptOut: false,
+            ...(customerId ? { stripeCustomerId: String(customerId) } : {}),
+          })
+          .onConflictDoNothing()
+          .returning();
+        sub = inserted[0];
+      } else if (!keepActiveSub) {
+        const updated = await db
+          .update(subscribers)
+          .set({
+            status: "pack",
+            plan: "pack",
+            states: nextStates,
+            ...(customerId ? { stripeCustomerId: String(customerId) } : {}),
+          })
+          .where(eq(subscribers.email, email))
+          .returning();
+        sub = updated[0];
+      }
+
+      const finalStates = sub?.states ?? nextStates;
+      await sendPackDelivered({
+        email,
+        states: finalStates,
+      }).catch(() => undefined);
+
+      await sendTelegramOwner(
+        `💰🎉 NEW $49 ONE-TIME CSV PACK SALE!\nCustomer: ${email}\nTerritory: ${finalStates}\nFull 30-day 19-column CRM CSV download link auto-emailed instantly!`
+      ).catch(() => undefined);
+
+      return Response.json({ received: true, delivered: "one_time_csv_pack" });
+    }
+
     if (!sub) {
       // Direct checkout without prior trial row — never drop a paying customer!
       const inserted = await db
