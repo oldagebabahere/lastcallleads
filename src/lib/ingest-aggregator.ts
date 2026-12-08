@@ -746,9 +746,10 @@ const IL_SPEC: StateSpec = {
   socrata: {
     host: "data.cityofchicago.org",
     dataset: "nrmj-3kcf",
-    where: "application_type='ISSUE'",
+    where:
+      "application_type='ISSUE' AND (upper(license_description) like '%LIQUOR%' OR upper(license_description) like '%TAVERN%' OR upper(license_description) like '%CONSUMPTION ON PREMISES%' OR upper(license_description) like '%PACKAGE GOODS%')",
     order: "date_issued DESC",
-    limit: 3000,
+    limit: 2500,
   },
   healKeywords: "liquor licenses chicago",
   map: (rec) => {
@@ -1253,13 +1254,19 @@ export async function runOneSource(
     }
   }
 
-  // FAKE-LEADS GUARD: if a source suddenly reports >50% unseen keys after
-  // previously succeeding, its ID format likely mutated — block insert.
-  // Static renewal registers (e.g. WA_SPEC ordered by renewaldate DESC) naturally
-  // rotate monthly batches into their top-N slice and retain deterministic prefixes.
+  // FAKE-LEADS GUARD: block insert ONLY on a genuine ID-format mutation — i.e.,
+  // when 0 fetched keys match our existing `licenses` table (`existingMap.size === 0`)
+  // after a source previously succeeded with >=1,000 rows AND it would flood >500 events.
+  // When `existingMap.size > 0`, the key format is proven intact (rolling monthly/seasonal
+  // portals like OR OLCC, WA LCB, and Chicago naturally rotate >50% of their top-N slice!).
   if (!force && !isFirstRun && !spec.isStaticRegister) {
     const median = await priorMedianRows(spec.label);
-    if (median >= 1000 && toInsert.length >= 1000 && toInsert.length > median * 0.5) {
+    if (
+      median >= 1000 &&
+      existingMap.size === 0 &&
+      toInsert.length >= 1000 &&
+      recentEvents.length > 500
+    ) {
       return {
         label: spec.label,
         state: spec.state,
@@ -1268,7 +1275,7 @@ export async function runOneSource(
         newLicenses: 0,
         newEvents: 0,
         allowEmpty: spec.allowEmpty,
-        error: `ID-format change suspected: ${toInsert.length} unseen keys vs ${median} usual rows — insert BLOCKED`,
+        error: `ID-format change suspected: ${toInsert.length} unseen keys (0 matched existing) vs ${median} usual rows — insert BLOCKED`,
       };
     }
   }
@@ -1477,11 +1484,14 @@ export async function runByState(state: string, force = false) {
   );
 }
 
-/** Re-probe paused sources (and attempt Socrata catalog self-healing when broken). */
-export async function reprobeAndHealPaused(reprobeAll = false) {
+/** Re-probe paused or just-failed sources (and attempt Socrata catalog self-healing when broken). */
+export async function reprobeAndHealPaused(
+  reprobeAll = false,
+  extraLabels: string[] = []
+) {
   await ensureSchema();
   const paused = await reprobeDue(reprobeAll);
-  const pausedLabels = new Set(paused.map((p) => p.source));
+  const pausedLabels = new Set([...paused.map((p) => p.source), ...extraLabels]);
   const targets = ALL_STATE_SOURCES.filter((s) => pausedLabels.has(s.label));
   const reprobed: {
     label: string;

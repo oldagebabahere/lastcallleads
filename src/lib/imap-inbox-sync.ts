@@ -315,7 +315,7 @@ function isAutomatedNoiseSender(email: string): boolean {
     return true;
   }
   if (
-    /@(google\.com|accounts\.google\.com|googlemail\.com|cloudflare\.com|vercel\.com|github\.com|resend\.com|resend\.dev|dodopayments\.com|stripe\.com|linkedin\.com|facebookmail\.com|instagram\.com|youtube\.com|spotify\.com|redditmail\.com)$/i.test(
+    /@(google\.com|accounts\.google\.com|googlemail\.com|cloudflare\.com|vercel\.com|github\.com|resend\.com|resend\.dev|dodopayments\.com|stripe\.com|linkedin\.com|facebookmail\.com|instagram\.com|youtube\.com|spotify\.com|redditmail\.com|thetechnovate\.com)$/i.test(
       email
     )
   ) {

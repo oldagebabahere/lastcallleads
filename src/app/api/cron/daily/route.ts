@@ -15,7 +15,9 @@ import { runBriefings, runDigest, runMonthlyRecaps } from "@/lib/digest";
 import { runReceiptsIngest } from "@/lib/ingest-receipts";
 import { runMaintenance } from "@/lib/maintenance";
 import { buildSocialPost, runAnnualUpsells, runDbBackup, runTrialTips } from "@/lib/owner-tasks";
+import { runAutoOutreach } from "@/lib/auto-outreach";
 import { harvestProspects, todaysState } from "@/lib/prospects";
+import { isAutoOutreachActive } from "@/lib/mailer";
 import { sendTelegramOwner } from "@/lib/notify";
 
 export const dynamic = "force-dynamic";
@@ -35,12 +37,25 @@ export async function GET(req: Request) {
   ).catch(() => []);
 
   // 2) Pull ALL 18 retail feeds across our 9 live markets (CA included — fast 180d window!)
-  //    with 5x concurrency and a strict 34s time budget so digests always complete cleanly.
+  //    with 5x concurrency and a strict 30s time budget so digests + outreach always complete cleanly.
+  //    First immediately auto-heal/reprobe any previously paused feeds (`reprobeAll = true`)!
+  const preHealed = await reprobeAndHealPaused(true).catch(() => []);
   const ingest = await runAllSources(false, {
     tier: "all",
     concurrency: 5,
-    budgetMs: 34_000,
+    budgetMs: 30_000,
   });
+
+  // 2.1) INSTANT INLINE SELF-HEAL: If any source failed or got paused during this sweep,
+  //      immediately force-retry / catalog-heal it RIGHT NOW before moving on!
+  const justFailed = ingest.results.filter((r) => !r.ok).map((r) => r.label);
+  const postHealed =
+    (justFailed.length > 0 || ingest.skipped.length > 0) &&
+    Date.now() - started < 34_000
+      ? await reprobeAndHealPaused(true, justFailed).catch(() => [])
+      : [];
+  const healed = [...preHealed, ...postHealed].filter((h) => h.ok);
+  const healedSet = new Set(healed.map((h) => h.label));
 
   // 2.5) TX Comptroller monthly alcohol receipts (Tue/Thu/Sat when budget allows).
   const dow = new Date().getUTCDay();
@@ -84,39 +99,54 @@ export async function GET(req: Request) {
     }));
   }
 
-  // 5) Automatic PourWatch self-healing (re-probes paused feeds every 12h + Socrata catalog replacement!)
-  const healed =
-    Date.now() - started < 44_000
-      ? await reprobeAndHealPaused(false).catch(() => [])
-      : [];
-
   // 5.5) Zero-touch pure beverage prospect pipeline growth across all 9 live states:
   //      only distributors, commercial bar/kitchen equipment wholesalers, and distributing breweries!
-  if (Date.now() - started < 44_000) {
+  if (Date.now() - started < 36_000) {
     const harvestSt = todaysState();
     const catCycle = ["distributor", "equipment", "brewery"] as const;
     const harvestCat = catCycle[dow % catCycle.length];
     await Promise.race([
       harvestProspects(harvestSt, [harvestCat]).catch(() => undefined),
-      new Promise((r) => setTimeout(r, 11_000)),
+      new Promise((r) => setTimeout(r, 7_000)),
     ]);
   }
 
-  // 6) Monday housekeeping (briefings, DB pruning & CSV backup; outreach runs daily at 14:00 UTC in /api/cron/outreach!).
-  if (dow === 1 && Date.now() - started < 52_000) {
+  // 6) Autonomous zero-mazdoori Pure-Beverage Outreach — Wave 1 runs right here inside
+  //    the morning daily sweep (so 1:00 PM IST / 11:00 UTC ALWAYS delivers fresh outreach!),
+  //    and Wave 2 runs at 14:00 UTC (/api/cron/outreach) up to the global daily safety cap!
+  let autoOutreach: Awaited<ReturnType<typeof runAutoOutreach>> | null = null;
+  if (isAutoOutreachActive() && Date.now() - started < 47_000) {
+    autoOutreach = await runAutoOutreach({
+      limit: 12,
+    }).catch((e) => ({
+      ok: false,
+      state: "ERR",
+      stateName: "Error",
+      attempted: 0,
+      sent: 0,
+      followupsSent: 0,
+      dryRun: 0,
+      skipped: 0,
+      accountsAvailable: 0,
+      reason: String(e).slice(0, 120),
+    }));
+  }
+
+  // 6.5) Monday housekeeping (briefings, DB pruning & CSV backup).
+  if (dow === 1 && Date.now() - started < 53_000) {
     await runBriefings().catch(() => undefined);
     await runMaintenance().catch(() => undefined);
     if (new Date().getUTCDate() <= 7) {
       await runMonthlyRecaps().catch(() => undefined);
     }
-    if (Date.now() - started < 55_000) {
+    if (Date.now() - started < 56_000) {
       await runDbBackup().catch(() => undefined);
     }
   }
 
-  const okFeeds = ingest.results.filter((r) => r.ok).length;
-  const failedList = ingest.results.filter((r) => !r.ok);
+  const failedList = ingest.results.filter((r) => !r.ok && !healedSet.has(r.label));
   const failedFeeds = failedList.length;
+  const okFeeds = ALL_STATE_SOURCES.length - failedFeeds;
   const failedLabelNote = failedFeeds
     ? ` [${failedList.map((f) => f.label).join(", ")} — auto-retries next sweep]`
     : "";
@@ -127,7 +157,9 @@ export async function GET(req: Request) {
       `🍸 Last Call Leads — Daily Autopilot Report`,
       `Feeds: ${okFeeds}/${ALL_STATE_SOURCES.length} OK (${failedFeeds} failed, ${healed.length} self-healed)${failedLabelNote}`,
       `Digests sent: ${digest.sent ?? 0}`,
-      `Beverage Outreach: scheduled for 14:00 UTC (9:00 AM EST inbox window)`,
+      autoOutreach
+        ? `Beverage Outreach (${autoOutreach.stateName}): ${autoOutreach.sent} fresh + ${autoOutreach.followupsSent} follow-ups (Wave 2 at 14:00 UTC)`
+        : `Beverage Outreach: Wave 2 scheduled at 14:00 UTC`,
       `Elapsed: ${Math.round((Date.now() - started) / 1000)}s`,
     ].join("\n")
   ).catch(() => undefined);
@@ -154,5 +186,6 @@ export async function GET(req: Request) {
     trialTips,
     annualUpsells,
     ...(socialPost ? { socialPost } : {}),
+    ...(autoOutreach ? { autoOutreach } : {}),
   });
 }
