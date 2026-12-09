@@ -179,7 +179,13 @@ export default async function Dashboard({
         .execute(sql`
           SELECT
             count(*) FILTER (WHERE status = 'sent')::int AS total_sent,
-            count(*) FILTER (WHERE status = 'sent' AND sent_at >= date_trunc('day', now()))::int AS today_sent
+            count(*) FILTER (
+              WHERE status = 'sent'
+                AND (
+                  sent_at >= date_trunc('day', now())
+                  OR followup_sent_at >= date_trunc('day', now())
+                )
+            )::int AS today_sent
           FROM outreach_sent
         `)
         .catch(() => ({ rows: [{ total_sent: 0, today_sent: 0 }] })),

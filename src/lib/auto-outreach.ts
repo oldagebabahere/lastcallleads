@@ -159,14 +159,46 @@ async function getAccountWarmupStats(): Promise<{
   return { todayCount, ageDays };
 }
 
+function cleanCompanyName(raw: string): string {
+  let s = raw
+    .replace(/\b(l\.?l\.?c\.?|inc\.?|corp\.?|corporation|ltd\.?|limited|l\.?p\.?|co\.?)\b/gi, "")
+    .replace(/[,\s]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!s) s = raw.trim();
+  // Convert ALL-CAPS legal registry names ("EMPIRE MERCHANTS NORTH") into natural Title Case
+  if (s === s.toUpperCase() && /[A-Z]{4,}/.test(s)) {
+    s = s
+      .toLowerCase()
+      .replace(/\b([a-z])/g, (m) => m.toUpperCase())
+      .replace(/\b(Usa|Ny|Tx|Ca|Wa|Or|Co|Ct|Mo|Il|Dba|Mj|Rwb)\b/g, (m) => m.toUpperCase());
+  }
+  return s;
+}
+
+const GENERIC_LOCAL_RE =
+  /^(info|contact|hello|office|sales|wholesale|distribution|orders|trade|accounts|inquiries|inquiry|team|support|marketing|admin|mail|general|customerservice|hola|makers|manager|staff|desk|brew|beer|wine|spirits)$/i;
+
+function extractGreeting(email: string, cleanCompany: string): string {
+  const local = (email.split("@")[0] ?? "").toLowerCase().trim();
+  if (local && !GENERIC_LOCAL_RE.test(local)) {
+    const firstToken = local.split(/[._-]/)[0] ?? "";
+    if (/^[a-z]{3,12}$/.test(firstToken) && !GENERIC_LOCAL_RE.test(firstToken)) {
+      const firstName = firstToken.charAt(0).toUpperCase() + firstToken.slice(1);
+      return `Hi ${firstName},`;
+    }
+  }
+  return `Hi ${cleanCompany} team,`;
+}
+
 // Gentle automatic warm-up ramp per Gmail/Outlook mailbox so brand-new accounts
 // build rock-solid sender reputation without ever tripping spam blocks:
-//   Days 0-2  -> 3/day  |  Days 3-6  -> 6/day  |  Days 7-13 -> 10/day  |  Day 14+ -> maxCap (15-20/day)
+//   Days 0-2  -> 4/day  |  Days 3-6  -> 8/day  |  Days 7-13 -> 13/day  |  Day 14+ -> maxCap (18/day)
 export function warmupCapForAccount(ageDays: number | undefined, maxCap: number): number {
   const d = ageDays ?? 0;
-  if (d < 3) return Math.min(3, maxCap);
-  if (d < 7) return Math.min(6, maxCap);
-  if (d < 14) return Math.min(10, maxCap);
+  if (d < 3) return Math.min(4, maxCap);
+  if (d < 7) return Math.min(8, maxCap);
+  if (d < 14) return Math.min(13, maxCap);
   return maxCap;
 }
 
@@ -295,12 +327,12 @@ export async function runAutoOutreach(
   await ensureSchema();
 
   const dailyCap = Math.min(
-    Math.max(opts.limit ?? (Number(process.env.OUTREACH_DAILY_LIMIT ?? 24) || 24), 1),
-    38
+    Math.max(opts.limit ?? (Number(process.env.OUTREACH_DAILY_LIMIT ?? 28) || 28), 1),
+    42
   );
   const perAccountCap = Math.min(
-    Math.max(Number(process.env.OUTREACH_PER_ACCOUNT_CAP ?? 15) || 15, 3),
-    35
+    Math.max(Number(process.env.OUTREACH_PER_ACCOUNT_CAP ?? 18) || 18, 12),
+    25
   );
 
   // Pick a live market — automatically prefer markets with >= 3 genuine recent filings
@@ -312,8 +344,10 @@ export async function runAutoOutreach(
     );
     const activePool = LIVE_STATE_CODES.filter((c) => (recentByState.get(c) ?? 0) >= 3);
     const poolToUse = activePool.length > 0 ? activePool : ["TX", "NY", "CA", "CT", "OR"];
-    const dayIndex = Math.floor(Date.now() / 86_400_000);
-    state = poolToUse[dayIndex % poolToUse.length];
+    // Rotate markets every 3 hours so multi-wave daily runs (56-60/day) hit TX, NY, CA, CO, WA, MO
+    // evenly instead of starving one small state down to 1 fresh email/wave!
+    const slotIndex = Math.floor(Date.now() / (3 * 3_600_000));
+    state = poolToUse[slotIndex % poolToUse.length];
   }
   const fullState = stateFullName(state);
 
@@ -333,12 +367,13 @@ export async function runAutoOutreach(
   const accountUsage = warmupStats.todayCount;
   const accountAgeDays = warmupStats.ageDays;
 
-  // CPU GUARD: Enforce a strict global 24h ceiling across repeated external cron pings!
-  // If Google Apps Script calls /api/cron/outreach every 2h, exit in 5ms (0 scrapes, 0 CPU)
-  // once today's total sends reach globalMaxToday (default 20/day across all 5 accounts).
+  // CPU GUARD: Enforce a safe daily ceiling across repeated external cron pings!
+  // With 4+ warmed-up Gmail accounts (14+ days old), 56-60 plain-text emails/day (~14/mailbox)
+  // keeps deliverability rock-solid while reaching ~1,700 real beverage companies/month!
+  const envGlobal = Number(process.env.OUTREACH_GLOBAL_DAILY_MAX ?? 60);
   const globalMaxToday = Math.min(
-    Math.max(Number(process.env.OUTREACH_GLOBAL_DAILY_MAX ?? 32) || 32, dailyCap),
-    48
+    Math.max(Number.isFinite(envGlobal) && envGlobal > 0 ? Math.max(envGlobal, 56) : 60, dailyCap),
+    75
   );
   const sentTodayAlready = [...accountUsage.values()].reduce((a, b) => a + b, 0);
   if (!opts.dryRun && !opts.force && sentTodayAlready >= globalMaxToday) {
@@ -368,7 +403,7 @@ export async function runAutoOutreach(
   // =========================================================================
   const threeDaysAgo = new Date(Date.now() - 3 * 86_400_000);
   const fourDaysAgo = new Date(Date.now() - 4 * 86_400_000);
-  const followupBudget = Math.min(6, Math.max(2, Math.floor(dailyCap * 0.4)));
+  const followupBudget = Math.min(10, Math.max(3, Math.floor(dailyCap * 0.35)));
   const dueFollowups = await db
     .select()
     .from(outreachSent)
@@ -433,28 +468,29 @@ export async function runAutoOutreach(
       const founder = PUBLIC_CONFIG.founderName || "Research Desk";
       const footerLine = `${PUBLIC_CONFIG.legalName}${PUBLIC_CONFIG.postalAddress ? ` | ${PUBLIC_CONFIG.postalAddress}` : ""}`;
       const unlockUrl = `${base}/unlock?e=${encodeURIComponent(row.email.toLowerCase())}&s=${encodeURIComponent(row.state)}&c=${encodeURIComponent(row.company)}&t=${encodeURIComponent(scopedToken(row.email.toLowerCase(), "unlock"))}`;
-      // Pure plain-text follow-ups with 1-click personal unlock link (alerts owner on click + 1-tap trial!)
+      const cleanRowCompany = cleanCompanyName(row.company);
+      const rowGreeting = extractGreeting(row.email, cleanRowCompany);
       const text = isFinalTouch
         ? [
-            `Hi ${row.company} team,`,
+            rowGreeting,
             ``,
-            `Last quick note from me — I unlocked 3 freshly filed ${rowStateName} bar & restaurant applications (street addresses + LLC names) for your team here:`,
+            `Last quick note from me — I unlocked 3 freshly filed ${rowStateName} bar & restaurant applications (street addresses + LLC names) for ${cleanRowCompany} here:`,
             `${unlockUrl}`,
             ``,
-            `If you want a specific city or ZIP area in ${rowStateName}, just reply with your city — otherwise I won't bother you again.`,
+            `(No subscription needed if you just want this month's full ${rowStateName} CSV once — or reply with your city and I'll filter it for you. Otherwise I won't bother you again.)`,
             ``,
             `Best,`,
             `${founder}`,
             `${BRAND.name}`,
             `--`,
-            `Let me know if you'd rather not hear from us. ${footerLine}`,
+            `Reply "no thanks" to opt out. ${footerLine}`,
           ].join("\n")
         : [
-            `Hi ${row.company} team,`,
+            rowGreeting,
             ``,
-            `Quick bump in case this got buried — ${barLine} are moving through state liquor licensing right now (typically 60-90 days before opening night).`,
+            `Quick bump in case this got buried — ${barLine} just filed state liquor applications in ${rowStateName} (usually 60-90 days before opening orders lock in).`,
             ``,
-            `I unlocked the street addresses and LLC info for 3 new ${rowStateName} venues for you here (no login or card needed):`,
+            `I unlocked the street addresses and LLC info for 3 new ${rowStateName} venues here (no login needed):`,
             `${unlockUrl}`,
             ``,
             `Best,`,
@@ -572,7 +608,7 @@ export async function runAutoOutreach(
   // State-licensed wine/spirits/beer distributors, distributing craft breweries,
   // and commercial bar/draft/kitchen/POS equipment wholesalers. Zero random lawyers or consumer offices!
   const TARGET_CATEGORIES = ["distributor", "equipment", "brewery"];
-  const candidateLimit = Math.min(44, Math.max(20, freshBudget * 3));
+  const candidateLimit = Math.min(60, Math.max(28, freshBudget * 4));
   const rotationSalt = `${new Date().toISOString().slice(0, 10)}-${new Date().getUTCHours()}`;
 
   const loadCandidates = async () => {
@@ -656,7 +692,7 @@ export async function runAutoOutreach(
     };
   }
 
-  const foundEmails = await mapLimit(candidates, 8, (c) =>
+  const foundEmails = await mapLimit(candidates, 12, (c) =>
     findRealEmail(c.website, {
       requireBeverageContext: c.osmKey.startsWith("govdist/"),
     })
@@ -726,14 +762,15 @@ export async function runAutoOutreach(
         `- ${b.tradeName ?? "New Venue"} (${b.city ?? fullState}) — ${b.typeName ?? "Liquor Application"}`
     )
     .join("\n");
-  const domainPlain = base.replace(/^https?:\/\//, "");
-  const founder = PUBLIC_CONFIG.founderName || "Research Desk";
+  const founder = PUBLIC_CONFIG.founderName || "Amrit";
   const footerLine = `${PUBLIC_CONFIG.legalName}${PUBLIC_CONFIG.postalAddress ? ` | ${PUBLIC_CONFIG.postalAddress}` : ""}`;
 
   for (let qi = 0; qi < queue.length; qi++) {
     const target = queue[qi];
+    const cleanName = cleanCompanyName(target.company);
+    const greeting = extractGreeting(target.email, cleanName);
     const aiOpener = await craftGroqOpener({
-      company: target.company,
+      company: cleanName,
       city: target.city,
       category: target.category,
       stateName: fullState,
@@ -741,57 +778,37 @@ export async function runAutoOutreach(
     });
     const openerParagraph =
       aiOpener ||
-      `Quick heads-up — spotted a few new venues that just filed state liquor permit applications in ${fullState} (typically 60-90 days before doors open):`;
-
-    const pitchTail =
-      target.category === "insurance"
-        ? `We watch the official ${fullState} alcohol board every morning so commercial brokers can quote liquor liability before landlords ask for a COI.`
-        : target.category === "attorney"
-          ? `We watch the official ${fullState} alcohol board every morning so hospitality attorneys can track new pending filings and transfers by county.`
-          : target.category === "equipment"
-            ? `We watch the official ${fullState} alcohol board every morning so commercial kitchen, POS, and bar equipment reps can quote build-outs 60-90 days before doors open.`
-            : `We watch the official ${fullState} alcohol board every morning so beverage reps catch new accounts 60-90 days early before tap handles and opening orders are locked in.`;
+      `Quick question — do you handle new bar & restaurant accounts in ${fullState} for ${cleanName}? Spotted 3 venues that just filed state liquor applications this week (usually 60-90 days before doors open):`;
 
     // Rotate natural human subject lines so Gmail never fingerprints identical bulk subjects!
     const cityLabel = target.city ?? fullState;
     const firstBar = sampleBarNames[0] ?? "new bars";
-    const subjectPool =
-      target.category === "insurance"
-        ? [
-            `New ${cityLabel} bar filings`,
-            `Quick question for ${target.company}`,
-            `${firstBar} + new ${fullState} liquor permits`,
-          ]
-        : [
-            `Quick question for ${target.company}`,
-            `${firstBar} + 2 new ${fullState} openings`,
-            `New ${cityLabel} bar permits this week`,
-            `${target.company} — ${fullState} bar openings`,
-            `Spotted 3 new ${fullState} venues`,
-          ];
+    const subjectPool = [
+      `Quick question for ${cleanName}`,
+      `${firstBar} + 2 new ${fullState} bar filings`,
+      `New ${cityLabel} bar permits this week`,
+      `${cleanName} — ${fullState} new openings`,
+      `3 new ${fullState} bar applications this week`,
+    ];
     const subject = subjectPool[(qi + new Date().getUTCHours()) % subjectPool.length];
 
-    const targetUnlockUrl = `${base}/unlock?e=${encodeURIComponent(target.email)}&s=${encodeURIComponent(state)}&c=${encodeURIComponent(target.company)}&t=${encodeURIComponent(scopedToken(target.email, "unlock"))}`;
-    // Give 100% of beverage suppliers their 1-click unlocked 3-bar dossier on Touch #1
-    // PLUS a zero-friction reply option so both clickers and repliers convert immediately!
-    const ctaLine = `I unlocked the street addresses and LLC names for 3 newly filed ${fullState} venues free for your team here (no login or card needed):\n${targetUnlockUrl}\n\n(Or if your reps only cover one specific metro in ${fullState}, just reply with the city name and I'll pull 3 fresh filings there for ${domainPlain}.)`;
-
+    // CRITICAL 2026 DELIVERABILITY RULE: ZERO URLs / tracking query strings on Touch #1!
+    // Link-free plain-text human emails from Gmail land in 90%+ Primary Inbox instead of Spam.
+    // When they reply "yes", our AI Auto-Closer drops the 3 street addresses + LLCs + $49 CSV link!
     const text = [
-      `Hi ${target.company} team,`,
+      greeting,
       ``,
       openerParagraph,
       ``,
       barsListText,
       ``,
-      pitchTail,
-      ``,
-      ctaLine,
+      `Want me to send over the street addresses and LLC owner names for these 3? Just reply "yes" (or your city if you only cover one metro) and I'll send them right over.`,
       ``,
       `Best,`,
       `${founder}`,
       `${BRAND.name}`,
       `--`,
-      `Not relevant? Just reply "no thanks" and I won't reach out again. ${footerLine}`,
+      `Not relevant? Reply "no thanks" and I won't reach out again. ${footerLine}`,
     ].join("\n");
 
     const res = await deliverOutreach({

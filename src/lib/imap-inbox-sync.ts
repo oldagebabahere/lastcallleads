@@ -22,7 +22,7 @@ import {
 import { sendTelegramOwner } from "./notify";
 import { PUBLIC_CONFIG } from "./public-config";
 import { stateFullName } from "./states";
-import { prefsUrl, scopedToken, unsubscribeUrls } from "./unsubscribe";
+import { checkoutUpgradeUrl, prefsUrl, scopedToken, unsubscribeUrls } from "./unsubscribe";
 
 const WATCHER_BOOT_MARKER = "imap-watcher@lastcallleads.internal";
 const IMAP_GLOBAL_THROTTLE_MARKER = "imap-poll-throttle@lastcallleads.internal";
@@ -1056,6 +1056,7 @@ export async function syncInboundRepliesToTelegram(opts?: {
                   )
                   .join("\n\n");
                 const pLink = prefsUrl(fromEmail);
+                const packLink = checkoutUpgradeUrl(fromEmail, "pack");
                 const uLink = unsubscribeUrls(fromEmail).page;
                 const footerLine = `${PUBLIC_CONFIG.legalName}${PUBLIC_CONFIG.postalAddress ? ` | ${PUBLIC_CONFIG.postalAddress}` : ""}`;
 
@@ -1068,12 +1069,12 @@ export async function syncInboundRepliesToTelegram(opts?: {
                   ``,
                   `We sweep the official ${stName} licensing portal every morning at 7 AM so you catch new bars, restaurants, and package stores 60-90 days before doors open.`,
                   ``,
-                  `I also turned on a complimentary 7-day morning feed for ${stName} on ${fromEmail} (no card needed) so tomorrow's new filings hit your inbox automatically:`,
+                  `I also turned on a complimentary 7-day morning preview for ${stName} on ${fromEmail} (no card needed):`,
                   `- Filter your exact cities or ZIP codes: ${pLink}`,
-                  `- Plans & full sample dossier: https://lastcallleads.com/sample`,
+                  `- Want this month's full 30-day ${stName} CSV right now? $49 one-time (no subscription): ${packLink}`,
                   ``,
                   `Best,`,
-                  `Research Desk`,
+                  `Amrit`,
                   `${BRAND.name}`,
                   `--`,
                   `Pause or opt out in 1 click anytime: ${uLink} | ${footerLine}`,

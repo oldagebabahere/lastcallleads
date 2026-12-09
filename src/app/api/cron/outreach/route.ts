@@ -22,7 +22,9 @@ export async function GET(req: Request) {
     });
   }
   const state = url.searchParams.get("state") ?? undefined;
-  const limit = Number(url.searchParams.get("limit") ?? 24) || 24;
+  // Ensure every scheduled wave sends a solid batch (floor 12, default 20) up to the safe 60/day global ceiling!
+  const parsedLimit = Number(url.searchParams.get("limit") ?? 20) || 20;
+  const limit = Math.max(12, Math.min(35, parsedLimit));
   const dryRun = url.searchParams.get("dry") === "1";
 
   const report = await runAutoOutreach({ state, limit, dryRun });
