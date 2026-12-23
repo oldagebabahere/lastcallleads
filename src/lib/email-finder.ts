@@ -161,6 +161,7 @@ export async function findRealEmail(
   for (const path of PAGES) {
     const html = (await getText(o.origin + path))
       .replace(/&#64;|&commat;|%40/gi, "@")
+      .replace(/%20/gi, " ")
       .replace(/\s*\[at\]\s*/gi, "@");
     if (!html) continue;
     if (PARKED_OR_DEAD_SITE_RE.test(html.slice(0, 25_000))) {
@@ -169,11 +170,12 @@ export async function findRealEmail(
     if (!sawBeverageContext && BEVERAGE_CONTEXT_RE.test(html)) {
       sawBeverageContext = true;
     }
-    const re = /[a-z0-9._%+-]{1,64}@[a-z0-9.-]+\.[a-z]{2,}/gi;
+    const re = /[a-z0-9._+-]{1,64}@[a-z0-9.-]+\.[a-z]{2,}/gi;
     for (const m of html.matchAll(re)) {
-      const email = m[0].toLowerCase().replace(/^mailto:/, "");
+      const email = m[0].toLowerCase().replace(/^mailto:/, "").trim();
       const [local, domain] = email.split("@");
       if (!local || !domain) continue;
+      if (/^20[a-z]/.test(local) && domain.includes(".")) continue;
       if (/\.(png|jpe?g|gif|svg|webp|css|js)$/i.test(domain)) continue;
       if (BAD_LOCAL.test(local)) continue;
       if (!sameCompany(domain, o.host)) continue;
