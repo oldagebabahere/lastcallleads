@@ -10,6 +10,7 @@ import { ensureSchema } from "@/db/bootstrap";
 import { emailLog, subscribers } from "@/db/schema";
 import { extractAdminKey, isAdminKey } from "@/lib/auth";
 import { sendTrialStarted, sendWelcome } from "@/lib/email";
+import { getPrimarySmtpAccount, sendViaSmtpAccount } from "@/lib/mailer";
 import { BRAND } from "@/lib/brand";
 import { outreachSent } from "@/db/schema";
 import { desc, eq } from "drizzle-orm";
@@ -229,6 +230,44 @@ export async function POST(req: Request) {
       states: sub.states,
       trialEndsAt: trialEndsAt.toISOString(),
       welcomeSent: mail.status,
+    });
+  }
+
+  /* ---- send direct plain-text founder note from primary SMTP ---- */
+  if (action === "send_founder_note") {
+    const to = String(body.to ?? "").trim().toLowerCase();
+    const subject = String(body.subject ?? "").trim().slice(0, 180);
+    const text = String(body.text ?? "").trim().slice(0, 4000);
+    if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(to) || !subject || !text) {
+      return Response.json({ ok: false, error: "bad_request" }, { status: 422 });
+    }
+    const primary = getPrimarySmtpAccount();
+    if (!primary) {
+      return Response.json({ ok: false, error: "primary_smtp_not_configured" }, { status: 500 });
+    }
+    const res = await sendViaSmtpAccount(primary, {
+      from: `Amrit <${primary.user}>`,
+      to,
+      replyTo: primary.user,
+      subject,
+      text,
+    });
+    await db
+      .insert(emailLog)
+      .values({
+        toEmail: to,
+        subject: `[FOUNDER] ${subject}`,
+        status: res.status,
+        detail: res.detail,
+        eventCount: 1,
+      })
+      .catch(() => undefined);
+    return Response.json({
+      ok: res.status === "sent",
+      from: primary.user,
+      to,
+      status: res.status,
+      detail: res.detail,
     });
   }
 
