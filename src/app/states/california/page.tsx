@@ -102,6 +102,24 @@ export default async function CaliforniaPage() {
           to subscribers each morning.
         </p>
 
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <form action="/api/checkout" method="POST" className="inline">
+            <input type="hidden" name="state" value="CA" />
+            <button
+              type="submit"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-amber px-5 py-3 font-mono text-xs font-bold tracking-[0.1em] text-[#140b0e] transition hover:brightness-110"
+            >
+              ⚡ BUY 30-DAY CALIFORNIA FILINGS CSV ($49 ONE-TIME · NO SUBSCRIPTION) →
+            </button>
+          </form>
+          <Link
+            href="/?state=CA#pricing"
+            className="inline-flex items-center rounded-lg border border-line bg-panel px-4 py-3 font-mono text-xs font-semibold text-cream/85 transition hover:border-amber/60 hover:text-amber"
+          >
+            OR START 7-DAY FREE TRIAL
+          </Link>
+        </div>
+
         {/* live counts */}
         <div className="mt-10 grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-3">
           {[

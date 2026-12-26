@@ -4,7 +4,7 @@
 import dns from "node:dns/promises";
 import net from "node:net";
 
-const PAGES = ["", "/contact", "/contact-us", "/wholesale", "/distribution", "/sales", "/about"];
+const PAGES = ["", "/contact", "/wholesale", "/contact-us"];
 const BAD_LOCAL =
   /^(no-?reply|donotreply|do-not-reply|example|test|sentry|wixpress|webmaster|postmaster|hostmaster|sysadmin|webadmin|admin|root|abuse|privacy|unsubscribe|mailer-daemon|phishing|spam|security|fraud|report|reports|legal|compliance|hr|careers|jobs|recruiting|press|media|billing|accounting|noc|dmca|copyright|ethics|whistleblower|investor|investors|ir|claims|complaints|optout|opt-out|support-?abuse|admin-?abuse|customerservice|customer-?service|agencyservices|clientservice|clientsupport|helpdesk|supportdesk|escrow|closing|closings|title|underwriting|policy|policies|auto|claimsdept|accessibility|ada|loyalty|rewards|beergarden|taproom|tastingroom|tasting|reservations?|booking|bookings|events?|privateevents?|banquets?|catering|weddings?|tours?|merch|merchandise|giftshop|club|wineclub|mugclub|donations?|charity|volunteer|feedback)$/i;
 
@@ -109,7 +109,7 @@ async function getText(url: string): Promise<string> {
   try {
     const res = await fetch(url, {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; LastCallLeadsBot/2.0)" },
-      signal: AbortSignal.timeout(4_000),
+      signal: AbortSignal.timeout(2_500),
       redirect: "manual",
       cache: "no-store",
     });
@@ -121,7 +121,7 @@ async function getText(url: string): Promise<string> {
       if (!(await isSafePublicHost(next.hostname))) return "";
       const res2 = await fetch(next.toString(), {
         headers: { "User-Agent": "Mozilla/5.0 (compatible; LastCallLeadsBot/2.0)" },
-        signal: AbortSignal.timeout(4_000),
+        signal: AbortSignal.timeout(2_500),
         redirect: "manual",
         cache: "no-store",
       });
@@ -194,7 +194,11 @@ export async function findRealEmail(
             : 2;
       found.set(email, Math.max(found.get(email) ?? 0, score));
     }
-    if (sawBeverageContext && [...found.values()].some((v) => v >= 3)) break;
+    // Fast exit: stop after homepage if we already hit a sales@/named rep (score >= 3),
+    // or stop after any subpage (/contact, /wholesale) once any valid email is found!
+    if (sawBeverageContext && ([...found.values()].some((v) => v >= 3) || (path !== "" && found.size > 0))) {
+      break;
+    }
   }
   if (!found.size || !sawBeverageContext) return null;
   const ranked = [...found.entries()].sort((a, b) => b[1] - a[1]);

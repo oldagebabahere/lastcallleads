@@ -15,7 +15,7 @@ import { PUBLIC_CONFIG } from "./public-config";
 import { findRealEmail, mapLimit } from "./email-finder";
 import { harvestDistributors } from "./distributors";
 import { isJunkEntity } from "./lead-score";
-import { harvestProspects, isJunkProspect } from "./prospects";
+import { isJunkProspect } from "./prospects";
 import { getGenuineNewFilingsByState } from "./real-stats";
 import { runByState } from "./ingest-aggregator";
 import { sendTelegramOwner } from "./notify";
@@ -324,7 +324,39 @@ export async function runAutoOutreach(
     force?: boolean;
   } = {}
 ): Promise<AutoOutreachReport> {
+  const runStartedAt = Date.now();
+  const hardDeadlineMs = runStartedAt + 42_000;
   await ensureSchema();
+
+  // US HOLIDAY & SUNDAY GUARD: Never waste cold outreach or final Follow-Up #2s
+  // on US Sundays or Christmas Eve / Christmas Day / New Year's Day when offices are closed!
+  if (!opts.dryRun && !opts.force) {
+    const nowUtc = new Date();
+    // Shift UTC-5 for US Eastern calendar check
+    const est = new Date(nowUtc.getTime() - 5 * 3_600_000);
+    const estDow = est.getUTCDay(); // 0 = Sunday
+    const estMonth = est.getUTCMonth() + 1;
+    const estDay = est.getUTCDate();
+    const isMajorHoliday =
+      (estMonth === 12 && (estDay === 24 || estDay === 25)) ||
+      (estMonth === 1 && estDay === 1);
+    if (estDow === 0 || isMajorHoliday) {
+      return {
+        ok: true,
+        state: (opts.state ?? "US").toUpperCase(),
+        stateName: "Paused (US Sunday/Holiday)",
+        attempted: 0,
+        sent: 0,
+        followupsSent: 0,
+        dryRun: 0,
+        skipped: 0,
+        accountsAvailable: getOutreachSmtpAccounts().length,
+        reason: isMajorHoliday
+          ? "paused for major US holiday (protects reply rates)"
+          : "paused on US Sunday (resumes Monday morning)",
+      };
+    }
+  }
 
   const dailyCap = Math.min(
     Math.max(opts.limit ?? (Number(process.env.OUTREACH_DAILY_LIMIT ?? 28) || 28), 1),
@@ -605,14 +637,14 @@ export async function runAutoOutreach(
   }
 
   // 100% PURE BEVERAGE & BAR-SUPPLIER TARGETING ONLY:
-  // State-licensed wine/spirits/beer distributors, distributing craft breweries,
-  // and commercial bar/draft/kitchen/POS equipment wholesalers. Zero random lawyers or consumer offices!
+  // Heavily prioritize high-budget licensed Wine/Spirits/Beer Distributors & Commercial
+  // Bar/Kitchen Equipment Wholesalers first (capped at 32 sites w/ 14x concurrency -> <6s scrape
+  // so Vercel's 60s wall NEVER kills Phase 2 fresh sends!).
   const TARGET_CATEGORIES = ["distributor", "equipment", "brewery"];
-  const candidateLimit = Math.min(60, Math.max(28, freshBudget * 4));
+  const candidateLimit = Math.min(32, Math.max(18, freshBudget * 3));
   const rotationSalt = `${new Date().toISOString().slice(0, 10)}-${new Date().getUTCHours()}`;
 
   const loadCandidates = async () => {
-    const perCat = Math.max(10, Math.ceil((candidateLimit * 2) / TARGET_CATEGORIES.length));
     const catSql = sql.join(
       TARGET_CATEGORIES.map((c) => sql`${c}`),
       sql`, `
@@ -639,7 +671,8 @@ export async function runAutoOutreach(
               )
           )
       ) ranked
-      WHERE rn <= ${perCat}
+      WHERE (category IN ('distributor', 'equipment') AND rn <= 24)
+         OR (category = 'brewery' AND rn <= 12)
       ORDER BY
         CASE category
           WHEN 'distributor' THEN 1
@@ -648,7 +681,7 @@ export async function runAutoOutreach(
           ELSE 4
         END ASC,
         rn ASC
-      LIMIT ${candidateLimit * 2}
+      LIMIT ${candidateLimit + 10}
     `);
 
     const raw = res.rows as (typeof prospects.$inferSelect)[];
@@ -659,20 +692,12 @@ export async function runAutoOutreach(
 
   let candidates = await loadCandidates();
 
-  // Auto-harvest Official Beverage Distributors + Commercial Bar Equipment when pool is low
+  // Auto-harvest Official Beverage Distributors ONLY if we still have ample time budget
   const distCount = candidates.filter((c) => c.category === "distributor").length;
-
-  if (distCount < 5) {
+  if (distCount < 4 && Date.now() < hardDeadlineMs - 16_000) {
     await Promise.race([
-      harvestDistributors(state, 50).catch(() => undefined),
-      new Promise((r) => setTimeout(r, 6_500)),
-    ]);
-    candidates = await loadCandidates();
-  }
-  if (candidates.length < 12) {
-    await Promise.race([
-      harvestProspects(state, ["equipment", "brewery"]).catch(() => undefined),
-      new Promise((r) => setTimeout(r, 6_000)),
+      harvestDistributors(state, 40).catch(() => undefined),
+      new Promise((r) => setTimeout(r, 5_500)),
     ]);
     candidates = await loadCandidates();
   }
@@ -692,11 +717,13 @@ export async function runAutoOutreach(
     };
   }
 
-  const foundEmails = await mapLimit(candidates, 12, (c) =>
-    findRealEmail(c.website, {
+  // Strictly bound scraping so Phase 2 ALWAYS completes well inside Vercel's 60s window!
+  const foundEmails = await mapLimit(candidates, 14, (c) => {
+    if (Date.now() > hardDeadlineMs - 10_000) return Promise.resolve(null);
+    return findRealEmail(c.website, {
       requireBeverageContext: c.osmKey.startsWith("govdist/"),
-    })
-  );
+    });
+  });
 
   const resolvedPairs: { company: string; city: string | null; category: string; email: string }[] =
     [];
@@ -766,6 +793,7 @@ export async function runAutoOutreach(
   const footerLine = `${PUBLIC_CONFIG.legalName}${PUBLIC_CONFIG.postalAddress ? ` | ${PUBLIC_CONFIG.postalAddress}` : ""}`;
 
   for (let qi = 0; qi < queue.length; qi++) {
+    if (Date.now() > hardDeadlineMs) break;
     const target = queue[qi];
     const cleanName = cleanCompanyName(target.company);
     const greeting = extractGreeting(target.email, cleanName);

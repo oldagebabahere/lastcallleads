@@ -4,7 +4,7 @@
 //   3) buildSocialPost() — Mon/Wed/Fri social post auto-published via Zapier/Make/n8n webhooks
 import { db } from "@/db";
 import { contactMessages, emailLog, events, subscribers } from "@/db/schema";
-import { and, desc, eq, gt, isNull, lt, notLike, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, lt, notLike, or, sql } from "drizzle-orm";
 import { BRAND } from "@/lib/brand";
 import { PUBLIC_CONFIG } from "@/lib/public-config";
 import { siteUrl } from "@/lib/site";
@@ -212,6 +212,150 @@ export async function runTrialTips(): Promise<{ sent: number; skipped: number }>
         status: "dry_run",
         detail: "No mail transport configured",
       });
+      skipped++;
+    }
+  }
+  return { sent, skipped };
+}
+
+/* ------------------------------------------------------------------ */
+/* 1.25) EXPIRED-TRIAL WIN-BACK — One-time FOMO follow-up 2-35d after */
+/*       trial expiry showing real missed filings + $49 1-click CSV!  */
+/* ------------------------------------------------------------------ */
+export async function runExpiredTrialWinback(): Promise<{ sent: number; skipped: number }> {
+  const now = Date.now();
+  const minEnded = new Date(now - 35 * 86_400_000);
+  const maxEnded = new Date(now - 2 * 86_400_000);
+  const expiredRows = await db
+    .select()
+    .from(subscribers)
+    .where(
+      and(
+        eq(subscribers.status, "trial"),
+        eq(subscribers.emailOptOut, false),
+        gt(subscribers.trialEndsAt, minEnded),
+        lt(subscribers.trialEndsAt, maxEnded)
+      )
+    )
+    .limit(100);
+
+  if (!expiredRows.length) return { sent: 0, skipped: 0 };
+  const mailReady = isMailTransportConfigured();
+  let sent = 0;
+  let skipped = 0;
+
+  for (const s of expiredRows) {
+    if (!s.trialEndsAt) {
+      skipped++;
+      continue;
+    }
+    if (mailReady && !PUBLIC_CONFIG.postalAddress && !isOwnerAddress(s.email)) {
+      skipped++;
+      continue;
+    }
+    const prior = await db
+      .select({ id: emailLog.id })
+      .from(emailLog)
+      .where(
+        and(
+          eq(emailLog.toEmail, s.email),
+          sql`${emailLog.detail} = 'expired_trial_winback'`
+        )
+      )
+      .limit(1);
+    if (prior.length > 0) {
+      skipped++;
+      continue;
+    }
+
+    const stateList = s.states
+      .split(",")
+      .map((x) => x.trim().toUpperCase())
+      .filter(Boolean);
+    if (!stateList.length) {
+      skipped++;
+      continue;
+    }
+    const primarySt = stateList[0];
+    const prettySt = formatStateNames(s.states);
+
+    const missed = await db
+      .select({
+        tradeName: events.tradeName,
+        city: events.city,
+        typeName: events.typeName,
+      })
+      .from(events)
+      .where(
+        and(
+          inArray(events.state, stateList),
+          inArray(events.eventType, ["NEW_PENDING", "NEW_LICENSE"]),
+          gt(events.occurredAt, s.trialEndsAt),
+          sql`${events.occurredAt} <= now() + interval '1 day'`,
+          or(isNull(events.licenseKey), notLike(events.licenseKey, "TTB-%"))
+        )
+      )
+      .orderBy(desc(events.occurredAt))
+      .limit(120)
+      .catch(() => []);
+
+    if (missed.length < 2) {
+      skipped++;
+      continue;
+    }
+
+    const example = missed.find((m) => m.tradeName && m.city) ?? missed[0];
+    const exampleLine = example?.tradeName
+      ? `${example.tradeName}${example.city ? ` (${example.city}, ${primarySt})` : ""}`
+      : `several brand-new bars in ${prettySt}`;
+    const subject = `${missed.length} new ${prettySt} bar filings posted since your trial paused`;
+    const packHref = checkoutUpgradeUrl(s.email, "pack");
+    const soloHref = checkoutUpgradeUrl(s.email, "solo");
+    const unsubscribe = unsubscribeUrls(s.email);
+
+    if (mailReady) {
+      try {
+        const res = await sendTransactionalMail({
+          from: alertFrom(),
+          to: s.email,
+          replyTo: PUBLIC_CONFIG.contactEmail,
+          subject,
+          headers: {
+            "List-Unsubscribe": `<${unsubscribe.oneClick}>`,
+            "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+          },
+          html: `<!doctype html><html><body style="margin:0;background:#0b0906;color:#f2ead9;font-family:Georgia,serif">
+            <div style="max-width:620px;margin:auto;padding:32px 20px">
+              <div style="font-size:11px;letter-spacing:0.22em;color:#e9a13b;text-transform:uppercase;font-family:monospace;font-weight:700">${esc(BRAND.name)} · MISSED FILINGS ALERT</div>
+              <h1 style="font-size:24px;margin:12px 0 8px">${missed.length} new ${esc(prettySt)} venues filed since your feed paused.</h1>
+              <p style="color:#d6c7ba;font-size:14px;line-height:1.75">Quick heads-up — since your ${esc(prettySt)} trial wrapped up, <strong style="color:#e9a13b">${missed.length} new bar, restaurant &amp; liquor-store filings</strong> posted on the official state portal (including <strong style="color:#fff">${esc(exampleLine)}</strong>).</p>
+              <p style="color:#d6c7ba;font-size:14px;line-height:1.75">If you didn&apos;t want a recurring subscription, we just added a <strong style="color:#e9a13b">$49 one-time 30-day CSV pack</strong> — download all newly-filed ${esc(prettySt)} addresses, LLCs, phones &amp; Maps links in 1 click with zero monthly commitment:</p>
+              <p style="margin:22px 0">
+                <a href="${packHref}" style="background:#e9a13b;color:#140b0e;padding:13px 22px;border-radius:8px;font-family:monospace;font-size:12px;font-weight:700;letter-spacing:0.08em;text-decoration:none;display:inline-block">⚡ DOWNLOAD FULL 30-DAY ${esc(prettySt.toUpperCase())} CSV ($49 ONE-TIME) →</a>
+              </p>
+              <p style="font-family:monospace;font-size:11px;color:#c9bfae">
+                Or restart ongoing 7 AM daily alerts: <a href="${soloHref}" style="color:#e9a13b;text-decoration:underline">Solo 1-State ($129/mo) →</a>
+              </p>
+              <p style="color:#8d8375;font-size:11px;margin-top:22px;font-family:monospace">
+                <a href="${unsubscribe.page}" style="color:#e9a13b">Stop alert emails</a>
+              </p>
+              ${footerHtml()}
+            </div>
+          </body></html>`,
+        });
+        if (res.status !== "sent") throw new Error(res.detail);
+        await db.insert(emailLog).values({
+          toEmail: s.email,
+          subject,
+          status: "sent",
+          detail: "expired_trial_winback",
+          eventCount: missed.length,
+        });
+        sent++;
+      } catch {
+        skipped++;
+      }
+    } else {
       skipped++;
     }
   }

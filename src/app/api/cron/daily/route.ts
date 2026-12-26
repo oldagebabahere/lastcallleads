@@ -14,7 +14,13 @@ import { sweepStale } from "@/lib/pourwatch";
 import { runBriefings, runDigest, runMonthlyRecaps } from "@/lib/digest";
 import { runReceiptsIngest } from "@/lib/ingest-receipts";
 import { runMaintenance } from "@/lib/maintenance";
-import { buildSocialPost, runAnnualUpsells, runDbBackup, runTrialTips } from "@/lib/owner-tasks";
+import {
+  buildSocialPost,
+  runAnnualUpsells,
+  runDbBackup,
+  runExpiredTrialWinback,
+  runTrialTips,
+} from "@/lib/owner-tasks";
 import { runAutoOutreach } from "@/lib/auto-outreach";
 import { harvestProspects, todaysState } from "@/lib/prospects";
 import { isAutoOutreachActive } from "@/lib/mailer";
@@ -85,6 +91,11 @@ export async function GET(req: Request) {
           error: String(e),
         }))
       : { sent: 0, skipped: 0, deferred: true };
+
+  const trialWinbacks =
+    Date.now() - started < 50_000
+      ? await runExpiredTrialWinback().catch(() => ({ sent: 0, skipped: 0 }))
+      : { sent: 0, skipped: 0 };
 
   const annualUpsells =
     Date.now() - started < 50_000
@@ -184,6 +195,7 @@ export async function GET(req: Request) {
     },
     digest: { ok: digest.ok, sent: digest.sent ?? 0 },
     trialTips,
+    trialWinbacks,
     annualUpsells,
     ...(socialPost ? { socialPost } : {}),
     ...(autoOutreach ? { autoOutreach } : {}),

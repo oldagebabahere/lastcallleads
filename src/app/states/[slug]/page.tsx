@@ -190,6 +190,25 @@ export default async function StatePage({
         </h1>
         <p className="mt-5 max-w-2xl text-base leading-relaxed text-smoke">{s.teaser}</p>
 
+        {/* Instant $49 One-Time CSV Impulse Bar for High-Intent Google Searchers */}
+        <div className="mt-6 flex flex-wrap items-center gap-3">
+          <form action="/api/checkout" method="POST" className="inline">
+            <input type="hidden" name="state" value={s.code} />
+            <button
+              type="submit"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-amber px-5 py-3 font-mono text-xs font-bold tracking-[0.1em] text-[#140b0e] transition hover:brightness-110"
+            >
+              ⚡ BUY 30-DAY {s.name.toUpperCase()} FILINGS CSV ($49 ONE-TIME · NO SUBSCRIPTION) →
+            </button>
+          </form>
+          <Link
+            href={`/?state=${s.code}#pricing`}
+            className="inline-flex items-center rounded-lg border border-line bg-panel px-4 py-3 font-mono text-xs font-semibold text-cream/85 transition hover:border-amber/60 hover:text-amber"
+          >
+            OR START 7-DAY FREE TRIAL
+          </Link>
+        </div>
+
         {/* live stat strip */}
         <div className="mt-10 grid gap-px overflow-hidden rounded-xl border border-line bg-line sm:grid-cols-3">
           {[

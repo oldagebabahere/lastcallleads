@@ -653,6 +653,39 @@ export default async function Home() {
           </div>
         </Reveal>
 
+        {/* $49 ONE-TIME IMPULSE CSV STRIP — FRONT AND CENTER RIGHT UNDER PRICING CARDS! */}
+        <div className="mx-auto mt-8 max-w-5xl rounded-2xl border border-amber/50 bg-ox-ink p-6 text-cream shadow-xl sm:p-7">
+          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber/40 bg-amber/15 px-3 py-0.5 font-mono text-[10px] font-bold tracking-[0.16em] text-amber">
+                ⚡ NO SUBSCRIPTION NEEDED · INSTANT 19-COLUMN CSV
+              </span>
+              <h3 className="mt-2 font-display text-2xl font-medium text-cream">
+                Just want this month&apos;s newly filed bars once?{" "}
+                <span className="italic text-amber">$49 One-Time CSV Pack.</span>
+              </h3>
+              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-cream/75 sm:text-sm">
+                Pick any live market below to buy and download the full 30-day pre-opening bar,
+                restaurant &amp; liquor-store CRM file (street addresses, legal LLCs, phones where
+                filed &amp; Google Maps links) — one-time payment, zero recurring billing.
+              </p>
+            </div>
+          </div>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {LIVE_MARKETS.map((m) => (
+              <form key={m.code} action="/api/checkout" method="POST" className="inline">
+                <input type="hidden" name="state" value={m.code} />
+                <button
+                  type="submit"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber/45 bg-amber/10 px-3.5 py-2 font-mono text-[11px] font-bold text-amber transition hover:bg-amber hover:text-[#140b0e]"
+                >
+                  {m.name} CSV — $49 →
+                </button>
+              </form>
+            ))}
+          </div>
+        </div>
+
         {/* ANNUAL PREPAY UPFRONT CASH STRIP (2 Months Free) */}
         <div className="stat-card relative mx-auto mt-8 max-w-5xl rounded-xl border-amber/60 bg-amber/[0.08] p-6 text-inkread">
           <div className="flex flex-wrap items-center justify-between gap-5">
@@ -729,39 +762,6 @@ export default async function Home() {
         <p className="relative mt-10 text-center font-mono text-[11px] leading-relaxed tracking-[0.1em] text-inkread/50">
           NO CONTRACT · CANCEL ANYTIME · IF THE MORNING DOSSIER DOESN&apos;T PAY FOR ITSELF, DON&apos;T RENEW
         </p>
-
-        {/* $49 ONE-TIME IMPULSE CSV STRIP (NO SUBSCRIPTION NEEDED!) */}
-        <div className="mt-7 rounded-2xl border border-wine2/30 bg-ox-ink p-6 text-cream shadow-xl sm:p-7">
-          <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-            <div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-amber/40 bg-amber/15 px-3 py-0.5 font-mono text-[10px] font-bold tracking-[0.16em] text-amber">
-                ⚡ NO SUBSCRIPTION NEEDED · INSTANT 19-COLUMN CSV
-              </span>
-              <h3 className="mt-2 font-display text-2xl font-medium text-cream">
-                Just want this month&apos;s newly filed bars once?{" "}
-                <span className="italic text-amber">$49 One-Time CSV Pack.</span>
-              </h3>
-              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-cream/75 sm:text-sm">
-                Pick any live market below to buy and download the full 30-day pre-opening bar,
-                restaurant &amp; liquor-store CRM file (street addresses, legal LLCs, phones where
-                filed &amp; Google Maps links) — one-time payment, zero recurring billing.
-              </p>
-            </div>
-          </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {LIVE_MARKETS.map((m) => (
-              <form key={m.code} action="/api/checkout" method="POST" className="inline">
-                <input type="hidden" name="state" value={m.code} />
-                <button
-                  type="submit"
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-amber/45 bg-amber/10 px-3.5 py-2 font-mono text-[11px] font-bold text-amber transition hover:bg-amber hover:text-[#140b0e]"
-                >
-                  {m.name} CSV — $49 →
-                </button>
-              </form>
-            ))}
-          </div>
-        </div>
       </section>
 
       {/* ================= POST-DOCK — AGENCY DOSSIER PREVIEW + TERRITORY SCARCITY MATRIX ================= */}

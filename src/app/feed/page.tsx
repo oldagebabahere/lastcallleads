@@ -124,10 +124,16 @@ export default async function FeedPage({
             ))}
           </div>
           <Link
+            href="/datasets"
+            className="rounded-md bg-amber px-4 py-2 font-mono text-[11px] font-bold tracking-[0.12em] text-[#140b0e] transition hover:brightness-110"
+          >
+            ⚡ BUY 30-DAY CSV ($49 ONCE) →
+          </Link>
+          <Link
             href="/#pricing"
             className="rounded-md border border-amber/40 bg-amber/10 px-4 py-2 font-mono text-[11px] tracking-[0.15em] text-amber transition-colors hover:bg-amber hover:text-[#140b0e]"
           >
-            START 7-DAY FREE TRIAL →
+            7-DAY FREE TRIAL →
           </Link>
           <div className="flex flex-wrap rounded-md border border-line">
             {[

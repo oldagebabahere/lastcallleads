@@ -15,6 +15,7 @@ import { runAutoOutreach } from "@/lib/auto-outreach";
 import { harvestDistributors } from "@/lib/distributors";
 import { runMaintenance } from "@/lib/maintenance";
 import { sendTelegramOwner } from "@/lib/notify";
+import { runExpiredTrialWinback } from "@/lib/owner-tasks";
 import { harvestProspects } from "@/lib/prospects";
 import { BRAND } from "@/lib/brand";
 import { clientIp, rateLimit, tooManyRequests } from "@/lib/rate-limit";
@@ -145,6 +146,12 @@ export async function POST(req: Request) {
       results: [],
     }));
     return Response.json({ ok: true, state: st, distributors: dist, osm: osm.results });
+  }
+
+  if (action === "winback") {
+    await ensureSchema();
+    const report = await runExpiredTrialWinback();
+    return Response.json({ ok: true, report });
   }
 
   if (action === "outreach") {

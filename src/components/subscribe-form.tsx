@@ -60,11 +60,27 @@ export default function SubscribeForm({
     });
   }
 
-  async function submitFlow(immediateCheckout: boolean) {
+  async function submitFlow(immediateCheckout: boolean, overridePlan?: "solo" | "pro" | "pack") {
     if (phase === "sending") return;
     if (!states.length) {
       setPhase("error");
       setMessage("Please pick at least one state first.");
+      return;
+    }
+    const targetPlan = overridePlan ?? plan;
+    // Allow 1-click anonymous $49 One-Time CSV checkout without requiring an email first!
+    if (targetPlan === "pack" && !email.includes("@")) {
+      setPhase("sending");
+      const form = document.createElement("form");
+      form.method = "POST";
+      form.action = "/api/checkout";
+      const stInput = document.createElement("input");
+      stInput.type = "hidden";
+      stInput.name = "state";
+      stInput.value = states[0];
+      form.appendChild(stInput);
+      document.body.appendChild(form);
+      form.submit();
       return;
     }
     setPhase("sending");
@@ -77,7 +93,13 @@ export default function SubscribeForm({
       const res = await fetch("/api/subscribe", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, states, plan, ref, immediateCheckout }),
+        body: JSON.stringify({
+          email,
+          states,
+          plan: targetPlan,
+          ref,
+          immediateCheckout: immediateCheckout || targetPlan === "pack",
+        }),
       });
       const data = await res.json();
       if (data.checkoutUrl) {
@@ -175,6 +197,16 @@ export default function SubscribeForm({
           Skip trial &amp; subscribe now
         </button>
       </div>
+      {plan === "solo" && states[0] && (
+        <button
+          type="button"
+          disabled={phase === "sending"}
+          onClick={() => void submitFlow(true, "pack")}
+          className="w-full cursor-pointer rounded-md border border-amber/45 bg-amber/10 px-3 py-2 font-mono text-[10px] font-bold tracking-[0.08em] text-amber transition hover:bg-amber hover:text-[#140b0e] disabled:opacity-50"
+        >
+          ⚡ NO SUBSCRIPTION? BUY 30-DAY {states[0]} CSV ONCE ($49) →
+        </button>
+      )}
       {phase === "error" && (
         <p className="font-mono text-xs text-blood">{message}</p>
       )}
